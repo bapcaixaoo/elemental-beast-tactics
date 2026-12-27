@@ -116,6 +116,14 @@ const ELEMENTAL_HEX_POOL: Array<{ col: number; row: number; kind: ElementalHexKi
   { col: 5, row: 6, kind: 'mana_well' },
 ];
 
+const TIER_FALLBACK_ORDER: Record<number, readonly number[]> = {
+  1: [1, 2, 3, 4, 5],
+  2: [2, 1, 3, 4, 5],
+  3: [3, 2, 1, 4, 5],
+  4: [4, 3, 2, 1, 5],
+  5: [5, 4, 3, 2, 1],
+};
+
 export class GameSession {
   public readonly roomId: string;
   public mode: GameMode;
@@ -140,6 +148,7 @@ export class GameSession {
 
   private uidSeq = 1;
   private pendingEvents: CombatEvent[] = [];
+  private maxedScratch = new Set<string>();
 
   constructor(roomId: string, mode: GameMode = 'solo', seed: number = Date.now()) {
     this.roomId = roomId;
@@ -474,11 +483,14 @@ export class GameSession {
     }
 
     const odds = SHOP_ODDS[p.level] ?? SHOP_ODDS[MAX_LEVEL];
-    const maxedBeastIds = new Set<string>();
-    for (const u of p.units) {
-      if (u.star >= 3) maxedBeastIds.add(u.defId);
+    const maxed = this.maxedScratch;
+    maxed.clear();
+    for (let uIdx = 0; uIdx < p.units.length; uIdx++) {
+      const u = p.units[uIdx];
+      if (u.star >= 3) maxed.add(u.defId);
     }
-    const newShop: ShopSlot[] = [];
+    const hasMaxed = maxed.size > 0;
+    const reuseShop = p.shop.length === SHOP_SIZE;
 
     for (let i = 0; i < SHOP_SIZE; i++) {
       const roll = this.rng.next() * 100;
@@ -492,44 +504,54 @@ export class GameSession {
         }
       }
 
-      // Build fallback tier order: prefer rolled tier, lower tiers, then higher tiers
-      const tierOrder: number[] = [];
-      for (let fb = tier; fb >= 1; fb--) tierOrder.push(fb);
-      for (let fb = tier + 1; fb <= 5; fb++) tierOrder.push(fb);
-
+      const tierOrder = TIER_FALLBACK_ORDER[tier];
       let chosen: string | null = null;
-      for (const fb of tierOrder) {
-        const cands = BEASTS_BY_COST[fb].filter(
-          (b) => (this.pool.get(b.id) ?? 0) > 0 && !maxedBeastIds.has(b.id)
-        );
-        if (cands.length > 0) {
-          const totalW = cands.reduce((s, c) => s + (this.pool.get(c.id) ?? 0), 0);
+
+      for (let oi = 0; oi < 5; oi++) {
+        const list = BEASTS_BY_COST[tierOrder[oi]];
+        let totalW = 0;
+        for (let bi = 0; bi < list.length; bi++) {
+          const b = list[bi];
+          if (hasMaxed && maxed.has(b.id)) continue;
+          const cnt = this.pool.get(b.id) ?? 0;
+          if (cnt > 0) totalW += cnt;
+        }
+        if (totalW > 0) {
           let w = this.rng.next() * totalW;
-          for (const c of cands) {
-            w -= this.pool.get(c.id) ?? 0;
-            if (w <= 0) {
-              chosen = c.id;
-              break;
-            }
+          for (let bi = 0; bi < list.length; bi++) {
+            const b = list[bi];
+            if (hasMaxed && maxed.has(b.id)) continue;
+            const cnt = this.pool.get(b.id) ?? 0;
+            if (cnt <= 0) continue;
+            w -= cnt;
+            chosen = b.id;
+            if (w <= 0) break;
           }
-          if (!chosen) chosen = cands[cands.length - 1].id;
           break;
         }
       }
 
       // Extreme edge case: player owns 3★ of 100% of all remaining pool beasts
       if (!chosen) {
-        for (const fb of tierOrder) {
-          const cands = BEASTS_BY_COST[fb].filter((b) => (this.pool.get(b.id) ?? 0) > 0);
-          if (cands.length > 0) {
-            chosen = cands[this.rng.int(0, cands.length - 1)].id;
-            break;
+        for (let oi = 0; oi < 5 && !chosen; oi++) {
+          const list = BEASTS_BY_COST[tierOrder[oi]];
+          for (let bi = 0; bi < list.length; bi++) {
+            const b = list[bi];
+            if ((this.pool.get(b.id) ?? 0) > 0) {
+              chosen = b.id;
+              break;
+            }
           }
         }
       }
-      newShop.push({ defId: chosen, bought: false });
+
+      if (reuseShop) {
+        p.shop[i].defId = chosen;
+        p.shop[i].bought = false;
+      } else {
+        p.shop[i] = { defId: chosen, bought: false };
+      }
     }
-    p.shop = newShop;
     return true;
   }
 

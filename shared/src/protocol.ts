@@ -245,6 +245,7 @@ export type ClientMsg =
   | { type: 'update_profile'; name?: string; avatarId?: string }
   | { type: 'toggle_ready' }
   | { type: 'start_solo' }
+  | { type: 'create_coop' }
   | { type: 'buy_shop'; index: number }
   | { type: 'roll_shop' }
   | { type: 'toggle_shop_lock' }

@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
   ALL_TRAITS,
@@ -10,6 +10,7 @@ import {
   SHOP_ODDS,
   TIER_COLORS,
   countBoardTraits,
+  type OwnedUnit,
 } from '@ebt/shared';
 import { useGameStore } from '../store/gameStore';
 import { NetClient } from '../net/NetClient';
@@ -18,9 +19,28 @@ import { PortraitCache } from '../engine/PortraitCache';
 import { EmoteIcon } from './EmoteIcon';
 import { TraitIcon } from './TraitIcon';
 
+const EMPTY_UNITS: OwnedUnit[] = [];
+
+/** Pure, zero-allocation Zustand selector for ShopCardsBar (referentially stable for useShallow!) */
+export function selectShopBarSlice(s: ReturnType<typeof useGameStore.getState>) {
+  const st = s.roomState;
+  const me = st ? st.players[st.mySide] : null;
+  const partner = st && st.mode === 'coop' ? st.players[st.mySide === 0 ? 1 : 0] : null;
+  return {
+    myShop: s.myShop,
+    myGold: s.myGold,
+    phase: st?.phase ?? 'lobby',
+    mode: st?.mode ?? 'solo',
+    myBoard: me?.board ?? EMPTY_UNITS,
+    myBench: me?.bench ?? EMPTY_UNITS,
+    partnerBoard: partner?.board ?? EMPTY_UNITS,
+    emblemTrait: me?.emblemTrait ?? null,
+  };
+}
+
 /**
  * Isolated Economy Panel subscribing via useShallow ONLY to gold/roll/lock/level/phase.
- * Pressing Roll [D] never re-renders the canvas, TopBar, LeftRail, or RightRail!
+ * Zero array allocations inside selector so React Error #185 can never happen!
  */
 const EconPanel = memo(function EconPanel() {
   const { phase, myGold, myInterest, myFreeRolls, myShopLocked, level, xp, xpReq, selectedUnit, canSellSelected } =
@@ -30,7 +50,9 @@ const EconPanel = memo(function EconPanel() {
         const me = st ? st.players[st.mySide] : null;
         const sel =
           me && s.selectedUnitUid
-            ? [...me.board, ...me.bench].find((u) => u.uid === s.selectedUnitUid) ?? null
+            ? me.board.find((u) => u.uid === s.selectedUnitUid) ??
+              me.bench.find((u) => u.uid === s.selectedUnitUid) ??
+              null
             : null;
         const canSell =
           Boolean(sel) &&
@@ -123,32 +145,21 @@ const EconPanel = memo(function EconPanel() {
 });
 
 /**
- * Isolated 5-Card Shop Bar using useShallow on the flat shop slice + static pre-baked WebP portraits.
- * ZERO GPU stall, ZERO GLB download, ZERO unrelated component re-render when rolling!
+ * Isolated 5-Card Shop Bar using useShallow on stable store references + static pre-baked WebP portraits.
+ * Derived arrays are memoized outside the selector so pressing Roll [D] causes zero stalls or update loops!
  */
 const ShopCardsBar = memo(function ShopCardsBar() {
-  const { myShop, myGold, phase, allOwned, activeTraitIds } = useGameStore(
-    useShallow((s) => {
-      const st = s.roomState;
-      const me = st ? st.players[st.mySide] : null;
-      const combined = st
-        ? st.mode === 'coop'
-          ? [...st.players[0].board, ...st.players[1].board]
-          : me?.board ?? []
-        : [];
-      return {
-        myShop: s.myShop,
-        myGold: s.myGold,
-        phase: st?.phase ?? 'lobby',
-        allOwned: me ? [...me.board, ...me.bench] : [],
-        activeTraitIds: me ? countBoardTraits(combined, me.emblemTrait).map((t) => t.id) : [],
-      };
-    })
-  );
+  const { myShop, myGold, phase, mode, myBoard, myBench, partnerBoard, emblemTrait } =
+    useGameStore(useShallow(selectShopBarSlice));
   const setHoveredTooltip = useGameStore((s) => s.setHoveredTooltip);
 
+  const allOwned = useMemo(() => [...myBoard, ...myBench], [myBoard, myBench]);
+  const traitSet = useMemo(() => {
+    const combined = mode === 'coop' ? [...myBoard, ...partnerBoard] : myBoard;
+    return new Set(countBoardTraits(combined, emblemTrait).map((t) => t.id));
+  }, [myBoard, partnerBoard, mode, emblemTrait]);
+
   const canUseShop = phase === 'prep' || phase === 'combat';
-  const traitSet = new Set(activeTraitIds);
 
   return (
     <div className="panel ebt-shop-panel ebt-interactive">

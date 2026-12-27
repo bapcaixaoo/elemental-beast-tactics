@@ -37,6 +37,24 @@ export function LobbyOverlay() {
     AudioManager.playSfx('ui_confirm');
   };
 
+  const handleJoinRoom = () => {
+    const code = joinCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length >= 4) {
+      AudioManager.unlock();
+      void NetClient.connectWithWake({ roomId: code, create: 'coop', name });
+    }
+  };
+
+  const handleCreateCoop = () => {
+    AudioManager.unlock();
+    if (roomState && roomState.phase === 'lobby' && roomState.mode !== 'coop') {
+      NetClient.send({ type: 'create_coop' });
+      AudioManager.playSfx('ui_confirm');
+    } else {
+      void NetClient.connectWithWake({ create: 'coop', name });
+    }
+  };
+
   if (connStatus === 'waking' || connStatus === 'connecting') {
     return (
       <div className="ebt-modal-backdrop">
@@ -111,7 +129,7 @@ export function LobbyOverlay() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span className="ebt-micro-label">CO-OP 2 NGƯỜI</span>
               {roomState?.mode === 'coop' && (
-                <span style={{ color: '#facc15', fontWeight: 900, letterSpacing: 1.5, fontSize: 13 }}>
+                <span style={{ color: '#b45309', fontWeight: 900, letterSpacing: 1.5, fontSize: 13 }}>
                   {roomState.roomId}
                 </span>
               )}
@@ -121,19 +139,14 @@ export function LobbyOverlay() {
                 value={joinCode}
                 maxLength={6}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleJoinRoom();
+                }}
                 placeholder="Mã phòng..."
                 className="ebt-input"
-                style={{ flex: 1, color: '#facc15', fontWeight: 800, letterSpacing: 1.2 }}
+                style={{ flex: 1, color: '#0f172a', fontWeight: 800, letterSpacing: 1.2 }}
               />
-              <button
-                className="btn btn-primary"
-                onClick={() => {
-                  if (joinCode.length >= 4) {
-                    AudioManager.unlock();
-                    void NetClient.connectWithWake({ roomId: joinCode, create: 'coop', name });
-                  }
-                }}
-              >
+              <button className="btn btn-primary" onClick={handleJoinRoom}>
                 Vào
               </button>
             </div>
@@ -141,10 +154,7 @@ export function LobbyOverlay() {
               <button
                 className="btn"
                 style={{ flex: 1 }}
-                onClick={() => {
-                  AudioManager.unlock();
-                  void NetClient.connectWithWake({ create: 'coop', name });
-                }}
+                onClick={handleCreateCoop}
               >
                 Tạo Phòng Co-op
               </button>

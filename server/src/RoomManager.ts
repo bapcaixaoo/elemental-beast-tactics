@@ -247,6 +247,15 @@ export class GameRoom {
         this.afterPhaseTransition();
         break;
       }
+      case 'create_coop': {
+        if (s.phase !== 'lobby') return;
+        s.mode = 'coop';
+        s.players[1].active = true;
+        s.players[0].ready = false;
+        s.players[1].ready = false;
+        this.broadcastState();
+        break;
+      }
       case 'toggle_ready': {
         if (s.phase === 'lobby') {
           s.toggleReady(side);

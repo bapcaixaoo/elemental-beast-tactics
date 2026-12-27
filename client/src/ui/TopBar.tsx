@@ -7,6 +7,7 @@ import { EmoteIcon } from './EmoteIcon';
 
 export function TopBar() {
   const st = useGameStore((s) => s.roomState);
+  const myGold = useGameStore((s) => s.myGold);
   const combatClock = useGameStore((s) => s.combatClock);
   const combatOvertime = useGameStore((s) => s.combatOvertime);
   const audioMuted = useGameStore((s) => s.audioMuted);
@@ -105,7 +106,7 @@ export function TopBar() {
               <button
                 key={amt}
                 className="btn"
-                disabled={me.gold < amt}
+                disabled={myGold < amt}
                 title={`Chuyển ${amt}G hỗ trợ đồng đội`}
                 style={{ padding: '3px 7px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 3 }}
                 onClick={() => {

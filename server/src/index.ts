@@ -143,13 +143,26 @@ export function startServer(port = PORT, host = HOST) {
               room.attachClient(ws, existingSide, msg.name, msg.avatarId);
               return;
             }
+            // Allow P2 to join an open lobby room (auto-upgrading solo lobby rooms to coop!)
+            if (room.session.phase === 'lobby' && (!room.clients[1] || !room.clients[1].ws)) {
+              if (room.session.mode !== 'coop') {
+                room.session.mode = 'coop';
+                room.session.players[1].active = true;
+                room.session.players[0].ready = false;
+                room.session.players[1].ready = false;
+              }
+              ws.room = room;
+              ws.side = 1;
+              room.attachClient(ws, 1, msg.name, msg.avatarId);
+              return;
+            }
             if (room.session.mode === 'coop' && !room.clients[1]) {
               ws.room = room;
               ws.side = 1;
               room.attachClient(ws, 1, msg.name, msg.avatarId);
               return;
             }
-            if (!room.clients[0]) {
+            if (!room.clients[0] || (room.session.phase === 'lobby' && !room.clients[0].ws)) {
               ws.room = room;
               ws.side = 0;
               room.attachClient(ws, 0, msg.name, msg.avatarId);

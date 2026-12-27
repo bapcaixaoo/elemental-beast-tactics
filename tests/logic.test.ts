@@ -44,6 +44,8 @@ import { RoomManager } from '../server/src/RoomManager.js';
 import { createHealthPayload } from '../server/src/index.js';
 import { ArenaScene } from '../client/src/engine/ArenaScene.js';
 import { Vfx3DEngine } from '../client/src/engine/Vfx3DEngine.js';
+import { useGameStore } from '../client/src/store/gameStore.js';
+import { selectShopBarSlice } from '../client/src/ui/BottomDock.js';
 
 describe('8x8 Pointy-Top Hex Grid Math (hexMath.ts)', () => {
   it('round-trips worldToHex(hexToWorld(col, row)) accurately on ALL 64 cells', () => {
@@ -496,5 +498,46 @@ describe('Single 2-Slot King, 3â˜… Power Spike, Gentle HP Loss, Item Matrix & 3â
     vfx.update(0.016);
     expect(arena.group.children.length).toBeGreaterThan(0);
     expect(vfx.group.children.length).toBeGreaterThan(0);
+  });
+
+  it('upgrades a lobby room via create_coop, lets P2 join, and starts Co-op when both ready', () => {
+    const rm = new RoomManager(10);
+    const room = rm.createRoom('solo', 'COOP99')!;
+    const makeMockWs = () => ({ readyState: 1, send: () => {}, close: () => {} }) as never;
+
+    room.attachClient(makeMockWs(), 0, 'P1');
+    expect(room.session.mode).toBe('solo');
+    room.handleMessage(0, { type: 'create_coop' });
+    expect(room.session.mode).toBe('coop');
+    expect(room.session.players[1].active).toBe(true);
+
+    room.attachClient(makeMockWs(), 1, 'P2');
+    room.handleMessage(0, { type: 'toggle_ready' });
+    expect(room.session.phase).toBe('lobby');
+    room.handleMessage(1, { type: 'toggle_ready' });
+    expect(room.session.phase).toBe('augment');
+
+    rm.disposeAll();
+  });
+
+  it('returns referentially stable keys from selectShopBarSlice (no React #185 update loop)', () => {
+    const sess = new GameSession('SHALOW', 'coop', 321);
+    sess.startMatch('mod_balanced');
+    sess.enterPrepPhase();
+    useGameStore.getState().setRoomState(sess.getPublicState(0));
+
+    const a = selectShopBarSlice(useGameStore.getState());
+    const b = selectShopBarSlice(useGameStore.getState());
+    for (const k of Object.keys(a) as Array<keyof typeof a>) {
+      expect(Object.is(a[k], b[k]), `Unstable selector key: ${String(k)}`).toBe(true);
+    }
+
+    // Also test null roomState stability
+    useGameStore.getState().setRoomState(null);
+    const n1 = selectShopBarSlice(useGameStore.getState());
+    const n2 = selectShopBarSlice(useGameStore.getState());
+    for (const k of Object.keys(n1) as Array<keyof typeof n1>) {
+      expect(Object.is(n1[k], n2[k]), `Unstable null selector key: ${String(k)}`).toBe(true);
+    }
   });
 });
