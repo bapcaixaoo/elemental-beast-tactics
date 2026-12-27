@@ -38,6 +38,7 @@ import {
   GameSession,
   SeededRng,
   axialToOffset,
+  benchToWorld,
   calcBeastPowerPerSlot,
   calcCoopLossDamage,
   calcWaveTotalSlots,
@@ -55,6 +56,7 @@ import {
   isAllyPrepHex,
   isEnemyPrepHex,
   offsetToAxial,
+  worldToBench,
   worldToHex,
   type OwnedUnit,
 } from '@ebt/shared';
@@ -226,9 +228,17 @@ describe('Strict 1-Unit-Per-Hex & Anti-Back-to-Back Facing on 10x10', () => {
   });
 });
 
-describe('Max Level 12, Unified 5-Tier SHOP_ODDS, 7G & 9G Mythic Monsters, Sole 2-Slot Rule', () => {
-  it('enforces MAX_LEVEL = 12, exact 5-column SHOP_ODDS (rollTier 1..5) summing to 100 for Lv 1..12, and 12 slots at Lv 12', () => {
-    expect(MAX_LEVEL).toBe(12);
+describe('Max Level 14 (14 Slots), Unified 5-Tier SHOP_ODDS, 7G & 9G Mythic Monsters, Sole 2-Slot Rule', () => {
+  it('enforces MAX_LEVEL = 14, exact 5-column SHOP_ODDS (rollTier 1..5) summing to 100 for Lv 1..14, 14 slots at Lv 14, and 14-slot bench round-trip', () => {
+    expect(MAX_LEVEL).toBe(14);
+    expect(BENCH_SIZE).toBe(14);
+    expect(ENEMY_MAX_SLOTS_COOP).toBe(28);
+    expect(ENEMY_MAX_SLOTS_SOLO).toBe(16);
+    for (let bi = 0; bi < BENCH_SIZE; bi++) {
+      const wp = benchToWorld(bi);
+      expect(worldToBench(wp.x, wp.z), `Bench slot ${bi} round-trip failed`).toBe(bi);
+    }
+
     expect(SHOP_TIERS).toEqual([1, 2, 3, 4, 5]);
     const expectedOdds: Record<number, [number, number, number, number, number]> = {
       1:  [100,  0,  0,  0,  0],
@@ -243,23 +253,25 @@ describe('Max Level 12, Unified 5-Tier SHOP_ODDS, 7G & 9G Mythic Monsters, Sole 
       10: [  6, 11, 16, 22, 45],
       11: [  4,  7, 12, 19, 58],
       12: [  2,  5,  9, 15, 69],
+      13: [  1,  4,  7, 13, 75],
+      14: [  1,  2,  5, 10, 82],
     };
-    for (let lv = 1; lv <= 12; lv++) {
+    for (let lv = 1; lv <= 14; lv++) {
       expect(SHOP_ODDS[lv], `Missing SHOP_ODDS for Lv ${lv}`).toEqual(expectedOdds[lv]);
       expect(SHOP_ODDS[lv].length).toBe(5);
       expect(SHOP_ODDS[lv].reduce((s, v) => s + v, 0)).toBe(100);
     }
 
-    const s = new GameSession('LV12TEST', 'coop', 1212);
+    const s = new GameSession('LV14TEST', 'coop', 1414);
     s.startMatch('mod_balanced');
     s.enterPrepPhase();
     s.players[0].gold = 9999;
     while (s.players[0].level < MAX_LEVEL) {
       expect(s.buyXp(0)).toBe(true);
     }
-    expect(s.players[0].level).toBe(12);
-    expect(s.getMaxBoardSlots(0)).toBe(12);
-    // Cannot buy XP past Max Level 12!
+    expect(s.players[0].level).toBe(14);
+    expect(s.getMaxBoardSlots(0)).toBe(14);
+    // Cannot buy XP past Max Level 14!
     const goldAtMax = s.players[0].gold;
     expect(s.buyXp(0)).toBe(false);
     expect(s.players[0].gold).toBe(goldAtMax);
@@ -637,15 +649,15 @@ describe('Shared Pool (12/10/9/9), 9G Unlock Conditions, Joint 3★ Roll Exclusi
       [{
         side: 0,
         units: [
-          { uid: 'm9_golem', defId: 'monster_stone_golem', star: 3, location: 'board', col: 3, row: 5, benchIndex: -1, items: [] },
-          { uid: 'm9_wolf', defId: 'monster_werewolf', star: 3, location: 'board', col: 4, row: 5, benchIndex: -1, items: [] },
-          { uid: 'm9_insect', defId: 'monster_insectoid', star: 3, location: 'board', col: 5, row: 8, benchIndex: -1, items: [] },
+          { uid: 'm9_golem', defId: 'monster_stone_golem', star: 3, location: 'board', col: 3, row: 5, benchIndex: -1, items: ['item_seraph_wings'] },
+          { uid: 'm9_wolf', defId: 'monster_werewolf', star: 3, location: 'board', col: 4, row: 5, benchIndex: -1, items: ['item_seraph_wings'] },
+          { uid: 'm9_insect', defId: 'monster_insectoid', star: 3, location: 'board', col: 5, row: 7, benchIndex: -1, items: ['item_seraph_wings'] },
         ],
         augments: [],
         emblemTrait: null,
         pactBonusRounds: 0,
       }],
-      generateEnemyWave(18, 2, new SeededRng(9191)),
+      generateEnemyWave(20, 2, new SeededRng(9191)),
       { seed: 9192 }
     );
     const castIds = new Set<string>();
@@ -869,9 +881,9 @@ describe('No Premature Combat End, Resolution Beat, Timings & Combat Shop', () =
     expect(s.buyXp(0)).toBe(true);
 
     const mergedUid = benchAfterMerge[0].uid;
-    expect(s.moveUnit(0, mergedUid, 'bench', undefined, undefined, 11).ok).toBe(true);
-    expect(s.getBenchUnits(0)[0].benchIndex).toBe(11);
-    expect(BENCH_SIZE).toBe(12);
+    expect(s.moveUnit(0, mergedUid, 'bench', undefined, undefined, 13).ok).toBe(true);
+    expect(s.getBenchUnits(0)[0].benchIndex).toBe(13);
+    expect(BENCH_SIZE).toBe(14);
 
     expect(s.moveUnit(0, boardUid, 'bench', undefined, undefined, 0).ok).toBe(false);
     expect(s.moveUnit(0, mergedUid, 'board', 1, 6).ok).toBe(false);
@@ -888,8 +900,8 @@ describe('No Premature Combat End, Resolution Beat, Timings & Combat Shop', () =
   });
 });
 
-describe('Enemy & Boss Wave Invariants (<= 24 Slots, Unique 3★) & Final Boss Level 25 + Endless 26+', () => {
-  it('guarantees totalEnemySlots <= 24 (Co-op) / <= 14 (Solo) and ZERO duplicate 3★ species across Lv 1..40 (5 seeds)', () => {
+describe('Enemy & Boss Wave Invariants (<= 28 Slots Co-op / <= 16 Solo, Unique 3★) & Final Boss Level 25 + Endless 26+', () => {
+  it('guarantees totalEnemySlots <= 28 (Co-op) / <= 16 (Solo) and ZERO duplicate 3★ species across Lv 1..40 (5 seeds)', () => {
     for (const seedBase of [100, 200, 300, 400, 500]) {
       for (const playerCount of [1, 2] as const) {
         const cap = playerCount === 2 ? ENEMY_MAX_SLOTS_COOP : ENEMY_MAX_SLOTS_SOLO;
@@ -925,7 +937,7 @@ describe('Enemy & Boss Wave Invariants (<= 24 Slots, Unique 3★) & Final Boss L
     const w25 = generateEnemyWave(FINAL_BOSS_LEVEL, 2, rng);
     expect(w25.isBoss).toBe(true);
     expect(w25.isFinalBoss).toBe(true);
-    expect(calcWaveTotalSlots(w25.units)).toBe(24);
+    expect(calcWaveTotalSlots(w25.units)).toBe(28);
     const boss = w25.units.find((u) => u.isBoss)!;
     expect(boss).toBeDefined();
     expect(boss.defId).toBe('apex_giganoto');

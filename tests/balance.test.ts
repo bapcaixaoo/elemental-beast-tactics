@@ -94,10 +94,10 @@ function buildCasualLv25Team(): [OwnedUnit[], OwnedUnit[]] {
   return [p1, p2];
 }
 
-/** Builds an authentic strong Lv 12 Co-op Team (24 slots, joint Dino 6 + Ocean 6 + Plains 4, 2★ 7G titans + 4x 3★ carries + 16 completed items) */
-function buildOptimizedLv12CoopTeam(): [OwnedUnit[], OwnedUnit[]] {
+/** Builds an authentic strong Lv 14 Co-op Team (28 slots: 14 P1 + 14 P2, joint Dino 6 + Ocean 6 + Plains 4, 7G/9G + 3★ carries) */
+function buildOptimizedLv14CoopTeam(): [OwnedUnit[], OwnedUnit[]] {
   const p1: OwnedUnit[] = [
-    // 2-slot 7G Apex Titan (2 slots) + 10 single-slot beasts = 12 slots
+    // 2-slot 7G Apex Titan (2 slots) + 12 single-slot beasts = 14 slots
     { uid: 'm1', defId: 'apex_giganoto', star: 2, location: 'board', col: 3, row: 5, benchIndex: -1, items: ['item_inferno_greatsword', 'item_tyrant_bloodblade', 'item_eternal_glacier_armor'] },
     { uid: 'm2', defId: 'dino_trex', star: 3, location: 'board', col: 2, row: 5, benchIndex: -1, items: ['item_storm_rageblade', 'item_frostfire_blades'] },
     { uid: 'm3', defId: 'dino_spino', star: 3, location: 'board', col: 4, row: 5, benchIndex: -1, items: ['item_sunfire_aegis', 'item_elderwood_heart'] },
@@ -109,9 +109,11 @@ function buildOptimizedLv12CoopTeam(): [OwnedUnit[], OwnedUnit[]] {
     { uid: 'm9', defId: 'jungle_saber', star: 2, location: 'board', col: 0, row: 5, benchIndex: -1, items: [] },
     { uid: 'm10', defId: 'bfly_luna', star: 2, location: 'board', col: 4, row: 8, benchIndex: -1, items: [] },
     { uid: 'm11', defId: 'ocean_turtle', star: 2, location: 'board', col: 2, row: 6, benchIndex: -1, items: [] },
+    { uid: 'm11b', defId: 'sky_condor', star: 2, location: 'board', col: 0, row: 8, benchIndex: -1, items: [] },
+    { uid: 'm11c', defId: 'jungle_ape', star: 2, location: 'board', col: 3, row: 6, benchIndex: -1, items: [] },
   ];
   const p2: OwnedUnit[] = [
-    // 12 single-slot beasts = 12 slots (total 24 slots Co-op!)
+    // 14 single-slot beasts = 14 slots (total 28 slots Co-op!)
     { uid: 'm12', defId: 'apex_woolly_rhino', star: 2, location: 'board', col: 5, row: 5, benchIndex: -1, items: ['item_celestial_sanctuary_shield', 'item_holy_glacier_plate'] },
     { uid: 'm13', defId: 'apex_livyatan', star: 2, location: 'board', col: 7, row: 8, benchIndex: -1, items: ['item_soulbane_orb', 'item_tempest_scepter'] },
     { uid: 'm14', defId: 'ocean_megalodon', star: 2, location: 'board', col: 6, row: 5, benchIndex: -1, items: ['item_abyssal_reaper_scythe'] },
@@ -124,6 +126,8 @@ function buildOptimizedLv12CoopTeam(): [OwnedUnit[], OwnedUnit[]] {
     { uid: 'm21', defId: 'plains_deer', star: 2, location: 'board', col: 5, row: 8, benchIndex: -1, items: [] },
     { uid: 'm22', defId: 'monster_werewolf', star: 2, location: 'board', col: 6, row: 6, benchIndex: -1, items: ['item_tyrant_bloodblade'] },
     { uid: 'm23', defId: 'monster_insectoid', star: 2, location: 'board', col: 9, row: 8, benchIndex: -1, items: ['item_emerald_overlord_staff'] },
+    { uid: 'm24', defId: 'plains_hippo', star: 2, location: 'board', col: 7, row: 6, benchIndex: -1, items: [] },
+    { uid: 'm25', defId: 'bfly_atlas', star: 2, location: 'board', col: 8, row: 9, benchIndex: -1, items: [] },
   ];
   return [p1, p2];
 }
@@ -147,9 +151,9 @@ describe('Tactical Combat Pace (18-32s), Level 25 Super-Hard Final Boss & Endles
     expect(coopMaster.avgReached).toBeGreaterThanOrEqual(coopCasual.avgReached + 2);
   });
 
-  it('makes Level 25 Final Boss genuinely Super-Hard: casual teams lose while optimized Lv 12 Co-op wins dramatically', () => {
+  it('makes Level 25 Final Boss genuinely Super-Hard: casual teams lose while optimized Lv 14 Co-op wins dramatically', () => {
     const [casP1, casP2] = buildCasualLv25Team();
-    const [optP1, optP2] = buildOptimizedLv12CoopTeam();
+    const [optP1, optP2] = buildOptimizedLv14CoopTeam();
 
     let casualWins = 0;
     let optWins = 0;
@@ -194,7 +198,7 @@ describe('Tactical Combat Pace (18-32s), Level 25 Super-Hard Final Boss & Endles
     }
 
     const avgOptDur = +(optDurSum / trials).toFixed(2);
-    console.log(`[LV.25 FINAL BOSS] casualWins=${casualWins}/${trials} | optimizedLv12Wins=${optWins}/${trials} | avgDur=${avgOptDur}s`);
+    console.log(`[LV.25 FINAL BOSS] casualWins=${casualWins}/${trials} | optimizedLv14Wins=${optWins}/${trials} | avgDur=${avgOptDur}s`);
     expect(casualWins).toBe(0);
     expect(optWins).toBeGreaterThanOrEqual(4);
     expect(avgOptDur).toBeGreaterThanOrEqual(18);

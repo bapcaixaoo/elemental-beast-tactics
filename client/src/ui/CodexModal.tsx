@@ -351,16 +351,16 @@ export function CodexModal() {
           {tab === 'rules' && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, fontSize: 12, lineHeight: 1.5, color: '#0f172a' }}>
               <div style={{ padding: 12, borderRadius: 10, background: 'rgba(255,255,255,0.88)' }}>
-                <h4 style={{ margin: '0 0 6px', color: '#0369a1' }}>Sàn Lục Giác 10 × 10 (100 Ô) & Max Level 12</h4>
+                <h4 style={{ margin: '0 0 6px', color: '#0369a1' }}>Sàn Lục Giác 10 × 10 (100 Ô) &amp; Max Level 14 (14 Slot)</h4>
                 <ul style={{ margin: 0, paddingLeft: 18, color: '#334155' }}>
-                  <li><b>Nửa trên (Hàng 0–4, 50 ô):</b> Phe Địch/Boss tối đa <b>24 Slot</b> (Co-op) và mỗi loài tối đa <b>1 con 3★</b>.</li>
-                  <li><b>Nửa dưới (Hàng 5–9, 50 ô):</b> Co-op chia Trái P1 (<code>cột 0–4</code>, tối đa 12 Slot) / Phải P2 (<code>cột 5–9</code>, tối đa 12 Slot) → tổng <b>24 Slot</b>.</li>
+                  <li><b>Nửa trên (Hàng 0–4, 50 ô):</b> Phe Địch/Boss tối đa <b>28 Slot</b> (Co-op) / <b>16 Slot</b> (Solo) và mỗi loài tối đa <b>1 con 3★</b>.</li>
+                  <li><b>Nửa dưới (Hàng 5–9, 50 ô):</b> Co-op chia Trái P1 (<code>cột 0–4</code>, tối đa 14 Slot) / Phải P2 (<code>cột 5–9</code>, tối đa 14 Slot) → tổng <b>28 Slot</b>. Hàng Chờ mở rộng <b>14 ô</b>.</li>
                   <li><b>Vào Giao Tranh:</b> Gỡ ranh giới — 6 hướng tự do bọc hậu, khóa cứng <b>1 con / 1 ô hex</b>. Chuẩn bị <b>25s</b>, Cuồng Nộ ở <b>42s</b>, tối đa <b>65s</b>.</li>
-                  <li><b>3 Thần Thú 7G & 3 Thần Quái 9G (Luật 2 Slot Duy Nhất):</b> Chỉ <b>Thần Long Giganotosaurus (7G)</b> tốn <b>2 Slot</b>; 47 linh thú còn lại (bao gồm cả 3 Thần Quái 9G) đều 1 Slot!</li>
+                  <li><b>3 Thần Thú 7G &amp; 3 Thần Quái 9G (Luật 2 Slot Duy Nhất):</b> Chỉ <b>Thần Long Giganotosaurus (7G)</b> tốn <b>2 Slot</b>; 47 linh thú còn lại (bao gồm cả 3 Thần Quái 9G) đều 1 Slot!</li>
                   <li><b>Dùng Chung Tỷ Lệ Roll Bậc 5:</b> Cả <code>5G</code>, <code>7G</code> và <code>9G</code> đã mở khóa dùng chung đúng cột <b>Bậc 5</b> trong bảng tỷ lệ theo số bản sao còn lại.</li>
-                  <li><b>Bể Tướng Chung & Chặn 3★ Cả Đội:</b> <code>1G–4G: 12</code>, <code>5G: 10</code>, <code>7G: 9</code>, <code>9G: 9</code> bản sao chung phòng. Khi P1 hoặc P2 lên 3★ loài X, cả 2 người đều không roll ra X nữa.</li>
+                  <li><b>Bể Tướng Chung &amp; Chặn 3★ Cả Đội:</b> <code>1G–4G: 12</code>, <code>5G: 10</code>, <code>7G: 9</code>, <code>9G: 9</code> bản sao chung phòng. Khi P1 hoặc P2 lên 3★ loài X, cả 2 người đều không roll ra X nữa.</li>
                   <li><b>Tộc/Hệ Chung Co-op:</b> Cộng gộp loài duy nhất của P1 + P2 và buff lên toàn bộ quân của cả 2 người chơi!</li>
-                  <li><b>Vòng Cuối Siêu Khó Level 25:</b> Hạ gục Đại Chiến Thần Thú (24 Slot) để thắng vinh quang hoặc tiếp tục <b>Endless Level 26+</b>!</li>
+                  <li><b>Vòng Cuối Siêu Khó Level 25:</b> Hạ gục Đại Chiến Thần Thú (28 Slot) để thắng vinh quang hoặc tiếp tục <b>Endless Level 26+</b>!</li>
                 </ul>
               </div>
 
@@ -394,7 +394,7 @@ export function CodexModal() {
               </div>
 
               <div style={{ gridColumn: '1 / -1', padding: 10, borderRadius: 10, background: 'rgba(255,255,255,0.88)' }}>
-                <h4 style={{ margin: '0 0 6px', color: '#7e22ce' }}>Tỷ Lệ Roll 5 Bậc Theo Cấp (Lv 1–12 • Bậc 5 dùng chung 5G / 7G / 9G)</h4>
+                <h4 style={{ margin: '0 0 6px', color: '#7e22ce' }}>Tỷ Lệ Roll 5 Bậc Theo Cấp (Lv 1–14 • Bậc 5 dùng chung 5G / 7G / 9G)</h4>
                 <table className="ebt-table">
                   <thead>
                     <tr>

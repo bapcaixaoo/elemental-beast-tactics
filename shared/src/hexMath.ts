@@ -17,8 +17,8 @@ export const HEX_ROW_STEP = 1.5 * HEX_RADIUS; // 1.20
 export const HEX_ORIGIN_X = -4.75 * HEX_WIDTH;
 export const HEX_ORIGIN_Z = -4.5 * HEX_ROW_STEP;
 
-export const BENCH_SIZE = 12;
-export const BENCH_STEP = 1.12;
+export const BENCH_SIZE = 14;
+export const BENCH_STEP = 0.98;
 export const BENCH_Z = 7.45;
 
 // 6 axial directions for pointy-top hex grid

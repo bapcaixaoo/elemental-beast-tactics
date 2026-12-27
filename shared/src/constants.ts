@@ -16,7 +16,7 @@ export const START_HP = 100;
 export const LOW_HP_WARNING = 25;
 export const START_GOLD = 8;
 export const START_LEVEL = 3;
-export const MAX_LEVEL = 12;
+export const MAX_LEVEL = 14;
 export const MAX_ITEMS_PER_UNIT = 3;
 export const SHOP_SIZE = 5;
 export const ROLL_COST = 2;
@@ -35,8 +35,8 @@ export const OVERTIME_START_SEC = 42;
 export const ROUND_RESULT_SEC = 2.2;
 
 export const FINAL_BOSS_LEVEL = 25;
-export const ENEMY_MAX_SLOTS_COOP = 24;
-export const ENEMY_MAX_SLOTS_SOLO = 14;
+export const ENEMY_MAX_SLOTS_COOP = 28;
+export const ENEMY_MAX_SLOTS_SOLO = 16;
 
 /** Tactical slower combat pacing multipliers for readable 18-32s fights */
 export const COMBAT_HP_PACE_MULT = 1.28;
@@ -126,13 +126,15 @@ export const LEVEL_XP_REQ: Record<number, number> = {
   9: 44,
   10: 56,
   11: 68,
-  12: 0,
+  12: 80,
+  13: 92,
+  14: 0,
 };
 
 export const SHOP_TIERS = [1, 2, 3, 4, 5] as const;
 export type RollTier = (typeof SHOP_TIERS)[number];
 
-/** Shop rollTier odds [Tier 1, Tier 2, Tier 3, Tier 4, Tier 5 (5G + 7G + unlocked 9G)] summing to 100 for Lv 1..12 */
+/** Shop rollTier odds [Tier 1, Tier 2, Tier 3, Tier 4, Tier 5 (5G + 7G + unlocked 9G)] summing to 100 for Lv 1..14 */
 export const SHOP_ODDS: Record<number, [number, number, number, number, number]> = {
   1:  [100,  0,  0,  0,  0],
   2:  [100,  0,  0,  0,  0],
@@ -146,6 +148,8 @@ export const SHOP_ODDS: Record<number, [number, number, number, number, number]>
   10: [  6, 11, 16, 22, 45],
   11: [  4,  7, 12, 19, 58],
   12: [  2,  5,  9, 15, 69],
+  13: [  1,  4,  7, 13, 75],
+  14: [  1,  2,  5, 10, 82],
 };
 
 /** Sell value by [cost][star] */

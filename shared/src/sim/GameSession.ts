@@ -980,7 +980,7 @@ export class GameSession {
     const benchOnly = this.phase === 'combat';
     const willMerge = this.canMergeImmediately(side, def.id, benchOnly);
     if (freeBench === -1 && !willMerge) {
-      return { ok: false, reason: 'Hàng chờ 12 ô đã đầy.' };
+      return { ok: false, reason: `Hàng chờ ${BENCH_SIZE} ô đã đầy.` };
     }
 
     p.gold -= def.cost;

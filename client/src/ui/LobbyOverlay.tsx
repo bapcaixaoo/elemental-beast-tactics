@@ -81,7 +81,7 @@ export function LobbyOverlay() {
               <span style={{ color: '#d97706' }}>NGUYÊN TỐ 3D</span>
             </h1>
             <div style={{ fontSize: 11.5, color: '#475569', marginTop: 3 }}>
-              Co-op 10 × 10 Hex • Max Lv.12 • 48 Linh Thú (7G &amp; 3 Thần Quái 9G) • Boss Cuối Lv.25
+              Co-op 10 × 10 Hex • Max Lv.14 (14 Slot) • 48 Linh Thú (7G &amp; 3 Thần Quái 9G) • Boss Cuối Lv.25
             </div>
           </div>
 
@@ -115,7 +115,7 @@ export function LobbyOverlay() {
               style={{ width: '100%', fontSize: 14, fontWeight: 700, padding: '7px 10px' }}
             />
             <div style={{ fontSize: 11.5, color: '#475569', marginTop: 10 }}>
-              Chơi Solo trên toàn bộ 50 ô lục giác nửa dưới (Max Lv.12).
+              Chơi Solo trên toàn bộ 50 ô lục giác nửa dưới (Max Lv.14 · 14 Slot &amp; 14 ô Hàng Chờ).
             </div>
             <button
               className="btn btn-gold"

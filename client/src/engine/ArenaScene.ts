@@ -208,26 +208,26 @@ export class ArenaScene {
 
     // Slate bench backing bar
     const benchBack = new THREE.Mesh(
-      new THREE.BoxGeometry(BENCH_SIZE * BENCH_STEP + 0.5, 0.08, 1.48),
+      new THREE.BoxGeometry(BENCH_SIZE * BENCH_STEP + 0.44, 0.08, 1.48),
       new THREE.MeshBasicMaterial({ color: 0x1d303c })
     );
     benchBack.position.set(0, -0.14, BENCH_Z);
     this.group.add(benchBack);
 
-    // 6. Compact Tactician Pedestals at bottom-left / bottom-right beside Bench
+    // 6. Compact Tactician Pedestals at bottom-left / bottom-right beside 14-slot Bench
     const pedGeo = new THREE.CylinderGeometry(0.54, 0.66, 0.22, 6);
     const p1Ped = new THREE.Mesh(
       pedGeo,
       new THREE.MeshStandardMaterial({ color: 0x0e7490, emissive: 0x0891b2, emissiveIntensity: 0.22, roughness: 0.55 })
     );
-    p1Ped.position.set(-7.85, 0.11, BENCH_Z);
+    p1Ped.position.set(-8.0, 0.11, BENCH_Z);
     this.group.add(p1Ped);
 
     this.p2Pedestal = new THREE.Mesh(
       pedGeo,
       new THREE.MeshStandardMaterial({ color: 0xb45309, emissive: 0xd97706, emissiveIntensity: 0.22, roughness: 0.55 })
     );
-    this.p2Pedestal.position.set(7.85, 0.11, BENCH_Z);
+    this.p2Pedestal.position.set(8.0, 0.11, BENCH_Z);
     this.p2Pedestal.visible = false;
     this.group.add(this.p2Pedestal);
 

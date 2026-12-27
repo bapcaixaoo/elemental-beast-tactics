@@ -183,25 +183,25 @@ export class EngineController {
     this.scene.add(this.vfx.group);
     void this.vfx.loadManifest();
 
-    // Instanced Blob Shadows (0.42 opacity grounds white beasts crisply in 3D, capacity 80 for 24v24 + bench + summons)
+    // Instanced Blob Shadows (0.42 opacity grounds white beasts crisply in 3D, capacity 112 for 28v28 + 14 bench + summons)
     const shGeo = new THREE.CircleGeometry(0.42, 14);
     shGeo.rotateX(-Math.PI / 2);
     this.shadowMesh = new THREE.InstancedMesh(
       shGeo,
       new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.42, depthWrite: false }),
-      80
+      112
     );
     this.shadowMesh.frustumCulled = false;
     this.scene.add(this.shadowMesh);
 
-    // Instanced Star & 7G Apex Auras (capacity 72)
+    // Instanced Star, 7G & 9G Auras (capacity 96)
     const auraGeo = new THREE.RingGeometry(HEX_RADIUS * 0.48, HEX_RADIUS * 0.64, 6);
     auraGeo.rotateZ(Math.PI / 6);
     auraGeo.rotateX(-Math.PI / 2);
     this.auraMesh = new THREE.InstancedMesh(
       auraGeo,
       new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.88, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
-      72
+      96
     );
     this.auraMesh.frustumCulled = false;
     this.auraMesh.count = 0;
@@ -361,7 +361,7 @@ export class EngineController {
       } else if (state.phase === 'prep' && state.isFinalBoss) {
         this.pushBanner(
           'VÒNG CUỐI SIÊU KHÓ — LEVEL 25!',
-          'ĐẠI CHIẾN THẦN THÚ TỐI THƯỢNG (24 SLOT) — Toàn đội dốc toàn lực!',
+          'ĐẠI CHIẾN THẦN THÚ TỐI THƯỢNG (28 SLOT) — Toàn đội dốc toàn lực!',
           '#e11d48',
           'emote_exclamations'
         );
@@ -429,7 +429,7 @@ export class EngineController {
             AssetManager.releaseBeast(m);
             return;
           }
-          m.root.position.set(side === 0 ? -7.85 : 7.85, 0.22, BENCH_Z);
+          m.root.position.set(side === 0 ? -8.0 : 8.0, 0.22, BENCH_Z);
           m.root.rotation.y = PREP_YAW_ALLY; // look UP toward the battlefield!
           this.scene.add(m.root);
           this.avatarModels[side] = m;
@@ -897,8 +897,8 @@ export class EngineController {
         }
       }
 
-      // Instanced blob shadow (up to 80 units for 24v24 + 12 bench + summons)
-      if (shadowIdx < 80) {
+      // Instanced blob shadow (up to 112 units for 28v28 + 14 bench + summons)
+      if (shadowIdx < 112) {
         const sc = (a.isBoss ? 1.42 : STAR_SCALE_MULT[a.star]) * (a.isBench ? 0.85 : 1.0);
         this.dummy.position.set(a.x, 0.015, a.z);
         this.dummy.rotation.set(0, 0, 0);
@@ -912,7 +912,7 @@ export class EngineController {
       const isTwoSlotKing = beastDef?.slotCost === 2 && !a.isSummon;
       const isSevenGold = beastDef?.cost === 7 && !a.isSummon;
       const isNineGold = beastDef?.cost === 9 && !a.isSummon;
-      if ((a.star >= 2 || isTwoSlotKing || isSevenGold || isNineGold) && !a.isSummon && auraIdx < 72) {
+      if ((a.star >= 2 || isTwoSlotKing || isSevenGold || isNineGold) && !a.isSummon && auraIdx < 96) {
         const isThree = a.star === 3;
         this.dummy.position.set(a.x, 0.032, a.z);
         this.dummy.rotation.set(0, isThree || isTwoSlotKing || isSevenGold || isNineGold ? this.auraAngle : 0, 0);
@@ -1028,7 +1028,7 @@ export class EngineController {
           this.emoteLastAt[side] = em.at;
           (bubble.children[0] as HTMLImageElement).src = `/assets/ui/emotes/${em.id}`;
         }
-        this.projVec.set(side === 0 ? -7.85 : 7.85, 1.55 + Math.sin(now * 0.006) * 0.06, BENCH_Z).project(this.camera);
+        this.projVec.set(side === 0 ? -8.0 : 8.0, 1.55 + Math.sin(now * 0.006) * 0.06, BENCH_Z).project(this.camera);
         bubble.style.display = 'block';
         bubble.style.transform = `translate3d(${(this.projVec.x * 0.5 + 0.5) * cw}px, ${(-this.projVec.y * 0.5 + 0.5) * ch}px, 0) translate(-50%, -100%)`;
       } else {

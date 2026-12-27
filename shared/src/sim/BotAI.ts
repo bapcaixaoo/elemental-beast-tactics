@@ -1,4 +1,4 @@
-import { BUY_XP_COST, ROLL_COST, type TraitId } from '../constants.js';
+import { BENCH_SIZE, BUY_XP_COST, MAX_LEVEL, ROLL_COST, type TraitId } from '../constants.js';
 import { BEAST_DEFS } from '../defs/beasts.js';
 import { combineSigils, isSigil } from '../defs/items.js';
 import type { OwnedUnit, Side } from '../protocol.js';
@@ -105,8 +105,8 @@ export class BotAI {
     trimBench();
     doBuyLoop();
 
-    // Level up (Master climbs to Lv 12; Casual caps around Lv 7-8)
-    const maxBuyLv = isMaster ? 12 : 7;
+    // Level up (Master climbs to Max Level 14; Casual caps around Lv 7-8)
+    const maxBuyLv = isMaster ? MAX_LEVEL : 7;
     let xpGuard = 0;
     while (p.level < maxBuyLv && p.gold >= BUY_XP_COST && xpGuard++ < (isMaster ? 7 : 2)) {
       if (!isMaster && p.gold < 14) break;
@@ -231,7 +231,7 @@ export class BotAI {
 
     rest.forEach((u, idx) => {
       u.location = 'bench';
-      u.benchIndex = Math.min(11, idx);
+      u.benchIndex = Math.min(BENCH_SIZE - 1, idx);
     });
   }
 

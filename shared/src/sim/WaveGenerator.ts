@@ -166,8 +166,8 @@ export function generateEnemyWave(
         3,
         [[4, 2], [5, 2], [4, 3]],
         true,
-        1.08,
-        0.8,
+        1.20,
+        0.82,
         ['item_inferno_greatsword', 'item_eternal_glacier_armor', 'item_tyrant_bloodblade'],
         `ew_${safeLevel}_boss`
       );
@@ -178,8 +178,8 @@ export function generateEnemyWave(
         2,
         BACK_HEXES,
         false,
-        0.72,
-        0.72,
+        0.82,
+        0.74,
         ['item_soulbane_orb', 'item_tempest_scepter']
       );
       tryPushUnit(
@@ -187,8 +187,8 @@ export function generateEnemyWave(
         2,
         FRONT_HEXES,
         false,
-        0.72,
-        0.72,
+        0.82,
+        0.74,
         ['item_celestial_sanctuary_shield', 'item_sunfire_aegis']
       );
 
@@ -204,13 +204,13 @@ export function generateEnemyWave(
           3,
           el.ranged ? BACK_HEXES : FRONT_HEXES,
           false,
-          0.68,
-          0.68,
+          0.78,
+          0.70,
           [el.item]
         );
       }
 
-      // 4) 1 Đại Tướng Thần Quái 9G (2★, 1 Slot) + 16 Cận Vệ 2★/1★ Đồng Bộ Tộc/Hệ -> tổng ĐÚNG 24 slot!
+      // 4) 1 Đại Tướng Thần Quái 9G (2★, 1 Slot) + 20 Cận Vệ 2★/1★ Đồng Bộ Tộc/Hệ -> tổng ĐÚNG 28 slot!
       const lv25MythicId = rng.pick([...MYTHIC_MONSTER_IDS]);
       const lv25MythicRanged = (BEAST_DEFS[lv25MythicId]?.range ?? 1) >= 2;
       tryPushUnit(
@@ -218,13 +218,14 @@ export function generateEnemyWave(
         2,
         lv25MythicRanged ? BACK_HEXES : FRONT_HEXES,
         false,
-        0.64,
-        0.64,
+        0.76,
+        0.66,
         [lv25MythicId === 'monster_stone_golem' ? 'item_holy_glacier_plate' : lv25MythicId === 'monster_werewolf' ? 'item_abyssal_reaper_scythe' : 'item_emerald_overlord_staff']
       );
 
       const escorts2Star: Array<{ id: string; star: 1 | 2; ranged?: boolean; items?: ItemId[] }> = [
         { id: 'sky_phoenix', star: 2, ranged: true, items: ['item_magma_venom_staff'] },
+        { id: 'ocean_megalodon', star: 2 },
         { id: 'dino_spino', star: 2 },
         { id: 'dino_trike', star: 2 },
         { id: 'dino_ptera', star: 2, ranged: true },
@@ -235,9 +236,12 @@ export function generateEnemyWave(
         { id: 'plains_hippo', star: 2 },
         { id: 'plains_deer', star: 2, ranged: true },
         { id: 'plains_rhino', star: 2 },
+        { id: 'plains_goat', star: 2 },
         { id: 'jungle_ape', star: 2 },
+        { id: 'jungle_bear', star: 2 },
         { id: 'sky_condor', star: 2, ranged: true },
         { id: 'bfly_atlas', star: 2, ranged: true },
+        { id: 'bfly_morpho', star: 2, ranged: true },
         { id: 'dino_raptor', star: 1 },
         { id: 'ocean_piranha', star: 1 },
       ];
@@ -248,7 +252,7 @@ export function generateEnemyWave(
           esc.star,
           esc.ranged ? BACK_HEXES : FRONT_HEXES,
           false,
-          0.7,
+          0.76,
           0.68,
           esc.items ?? []
         );
@@ -297,6 +301,8 @@ export function generateEnemyWave(
         { id: 'plains_hippo' },
         { id: 'plains_deer', ranged: true },
         { id: 'sky_phoenix', ranged: true },
+        { id: 'jungle_saber' },
+        { id: 'bfly_atlas', ranged: true },
       ];
       for (const esc of soloEscorts) {
         if (usedSlots >= maxEnemySlots) break;
@@ -321,7 +327,7 @@ export function generateEnemyWave(
   const origin = ALL_ORIGINS[(safeLevel + rng.int(0, 6)) % ALL_ORIGINS.length];
   const element = ALL_ELEMENTS[(safeLevel + rng.int(0, 5)) % ALL_ELEMENTS.length];
 
-  // Smooth enemy slot progression scaling cleanly up to 24 (Co-op) / 14 (Solo)
+  // Smooth enemy slot progression scaling cleanly up to 28 (Co-op) / 16 (Solo)
   let baseSlots: number;
   if (safeLevel <= 2) baseSlots = 3;
   else if (safeLevel <= 4) baseSlots = 5;
@@ -329,10 +335,10 @@ export function generateEnemyWave(
   else if (safeLevel <= 9) baseSlots = 9;
   else if (safeLevel <= 12) baseSlots = 12;
   else if (safeLevel <= 15) baseSlots = 15;
-  else if (safeLevel <= 18) baseSlots = 18;
-  else if (safeLevel <= 21) baseSlots = 20;
-  else if (safeLevel <= 24) baseSlots = 22;
-  else baseSlots = 24;
+  else if (safeLevel <= 18) baseSlots = 19;
+  else if (safeLevel <= 21) baseSlots = 22;
+  else if (safeLevel <= 24) baseSlots = 25;
+  else baseSlots = 28;
 
   const targetSlots = Math.max(
     isBoss ? 3 : 2,

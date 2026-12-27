@@ -8,14 +8,14 @@ import {
   type OwnedUnit,
 } from '@ebt/shared';
 
-/** Builds a full 12-slot team for P1 (col 0..4, row 5..9) or P2 (col 5..9, row 5..9) -> 24 total ally slots! */
-function makeFull12SlotCoopTeam(side: 0 | 1, offset: number): OwnedUnit[] {
+/** Builds a full 14-slot team for P1 (col 0..4, row 5..9) or P2 (col 5..9, row 5..9) -> 28 total ally slots! */
+function makeFull14SlotCoopTeam(side: 0 | 1, offset: number): OwnedUnit[] {
   const oneSlotBeasts = BEAST_LIST.filter((b) => b.slotCost === 1);
   const units: OwnedUnit[] = [];
   let slots = 0;
 
   if (side === 0) {
-    // Include the sole 2-slot 7G apex_giganoto (2 slots) + 9G Stone Golem + 9 single-slot beasts = 12 slots
+    // Include the sole 2-slot 7G apex_giganoto (2 slots) + 9G Stone Golem + 11 single-slot beasts = 14 slots
     units.push({
       uid: `perf_${side}_apex`,
       defId: 'apex_giganoto',
@@ -38,7 +38,7 @@ function makeFull12SlotCoopTeam(side: 0 | 1, offset: number): OwnedUnit[] {
     });
     slots += 3;
   } else {
-    // Include 9G Werewolf & 9G Insectoid on P2 side
+    // Include 9G Werewolf & 9G Insectoid on P2 side + 12 single-slot beasts = 14 slots
     units.push({
       uid: `perf_${side}_wolf9`,
       defId: 'monster_werewolf',
@@ -65,7 +65,7 @@ function makeFull12SlotCoopTeam(side: 0 | 1, offset: number): OwnedUnit[] {
   const usedHex = new Set(units.map((u) => `${u.col},${u.row}`));
   let i = 0;
   let cellIdx = 0;
-  while (slots < 12 && cellIdx < 25) {
+  while (slots < 14 && cellIdx < 25) {
     const col = side === 0 ? cellIdx % 5 : 5 + (cellIdx % 5);
     const row = 5 + Math.floor(cellIdx / 5);
     cellIdx++;
@@ -88,8 +88,8 @@ function makeFull12SlotCoopTeam(side: 0 | 1, offset: number): OwnedUnit[] {
   return units;
 }
 
-describe('Render Free 0.1 CPU Performance Stress Test (24 vs 24 Slots on 10x10 Hex Grid)', () => {
-  it('simulates full 24 vs 24 Level 25-30 Boss & Elite Co-op combat under 10 ms/tick average with zero hex overlaps', () => {
+describe('Render Free 0.1 CPU Performance Stress Test (28 vs 28 Slots on 10x10 Hex Grid)', () => {
+  it('simulates full 28 vs 28 Level 25-30 Boss & Elite Co-op combat under 10 ms/tick average with zero hex overlaps', () => {
     const t0 = performance.now();
     let totalTicks = 0;
 
@@ -97,20 +97,20 @@ describe('Render Free 0.1 CPU Performance Stress Test (24 vs 24 Slots on 10x10 H
       const level = 25 + (run % 6);
       const rng = new SeededRng(9000 + run);
       const wave = generateEnemyWave(level, 2, rng);
-      expect(calcWaveTotalSlots(wave.units)).toBeLessThanOrEqual(24);
+      expect(calcWaveTotalSlots(wave.units)).toBeLessThanOrEqual(28);
 
       const sim = new CombatSimulator(
         [
           {
             side: 0,
-            units: makeFull12SlotCoopTeam(0, (run * 3) % 30),
+            units: makeFull14SlotCoopTeam(0, (run * 3) % 30),
             augments: ['aug_d_star_forge', 'aug_g_summoner', 'aug_s_vanguard'],
             emblemTrait: 'ocean',
             pactBonusRounds: 0,
           },
           {
             side: 1,
-            units: makeFull12SlotCoopTeam(1, (run * 5 + 11) % 30),
+            units: makeFull14SlotCoopTeam(1, (run * 5 + 11) % 30),
             augments: ['aug_g_colossus', 'aug_s_hex_blessing', 'aug_d_legend'],
             emblemTrait: 'dino',
             pactBonusRounds: 0,
@@ -150,7 +150,7 @@ describe('Render Free 0.1 CPU Performance Stress Test (24 vs 24 Slots on 10x10 H
     const avgMsPerTick = elapsedMs / totalTicks;
     const rssMB = process.memoryUsage().rss / 1048576;
     console.log(
-      `[PERF 10x10 24v24] ${totalTicks} ticks in ${elapsedMs.toFixed(1)}ms | avg ${avgMsPerTick.toFixed(3)} ms/tick | RSS ${rssMB.toFixed(1)} MB`
+      `[PERF 10x10 28v28] ${totalTicks} ticks in ${elapsedMs.toFixed(1)}ms | avg ${avgMsPerTick.toFixed(3)} ms/tick | RSS ${rssMB.toFixed(1)} MB`
     );
     expect(avgMsPerTick).toBeLessThan(10);
     expect(rssMB).toBeLessThan(350);

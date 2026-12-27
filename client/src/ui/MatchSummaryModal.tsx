@@ -125,7 +125,7 @@ export function MatchSummaryModal() {
                 {pl.finalBoard
                   .slice()
                   .sort((a, b) => (BEAST_DEFS[b.defId]?.cost ?? 1) * 10 + b.star * 5 - ((BEAST_DEFS[a.defId]?.cost ?? 1) * 10 + a.star * 5))
-                  .slice(0, 12)
+                  .slice(0, 14)
                   .map((u) => {
                     const bd = BEAST_DEFS[u.defId];
                     if (!bd) return null;
