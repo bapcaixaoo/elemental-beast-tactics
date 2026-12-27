@@ -1,18 +1,18 @@
 import {
   AUGMENT_DURATION_SEC,
-  AUGMENT_ROUNDS,
+  AUGMENT_LEVELS,
   AUTO_ROUND_XP,
   BENCH_SIZE,
-  BOARD_ROWS,
+  BOSS_WIN_HEAL_HP,
   BUY_XP_AMOUNT,
   BUY_XP_COST,
+  COMBAT_MAX_SEC,
   LEVEL_XP_REQ,
-  MAX_CHAT_HISTORY,
+  LOW_HP_WARNING,
   MAX_ITEMS_PER_UNIT,
   MAX_LEVEL,
   POOL_COUNTS,
   PREP_DURATION_SEC,
-  PVE_ROUNDS,
   ROLL_COST,
   ROUND_RESULT_SEC,
   SELL_VALUES,
@@ -21,55 +21,52 @@ import {
   START_GOLD,
   START_HP,
   START_LEVEL,
-  START_SPIRIT,
-  SUDDEN_DEATH_HP,
-  baseRoundDamage,
   baseRoundIncome,
-  benchToWorld,
-  boardToWorld,
-  pveLossDamage,
+  calcCoopLossDamage,
+  isBossLevel,
   streakBonus,
-  type ElementId,
-  type OriginId,
+  type ElementalHexKind,
+  type ElementalHexTile,
   type TraitId,
 } from '../constants.js';
 import {
   ALL_ARENA_MODIFIER_IDS,
-  ARENA_MODIFIERS,
   type ArenaModifierId,
 } from '../defs/arenaModifiers.js';
-import { AUGMENTS_BY_TIER, AUGMENT_DEFS, type AugmentId } from '../defs/augments.js';
-import { BEASTS_BY_COST, BEAST_DEFS, BEAST_LIST, PVE_WAVES, getBeastModel } from '../defs/beasts.js';
+import { AUGMENTS_BY_TIER, type AugmentId } from '../defs/augments.js';
+import { BEASTS_BY_COST, BEAST_DEFS, BEAST_LIST, getBeastModel } from '../defs/beasts.js';
 import { COMBINED_ITEM_IDS, SIGIL_IDS, combineSigils, isSigil, type ItemId } from '../defs/items.js';
-import { DEFAULT_SPELLS, SPELL_DEFS, SPELLS_BY_SLOT, type SpellId, type SpellSlot } from '../defs/spells.js';
+import {
+  benchToWorld,
+  hexToWorld,
+  isAllyPrepHex,
+} from '../hexMath.js';
 import type {
-  BotDifficulty,
-  ChatEntry,
   CombatEvent,
   CombatFrameSnapshot,
+  GameMode,
   GamePhase,
   MatchSummary,
   OwnedUnit,
   PlayerMatchStats,
   PlayerPublicState,
+  PreviewEnemyUnit,
   RoomStateSnapshot,
   RoundResultSummary,
   ShopSlot,
   Side,
 } from '../protocol.js';
 import { CombatSimulator } from './CombatSimulator.js';
+import { generateEnemyWave, type EnemyWaveSpec } from './WaveGenerator.js';
 import { countBoardTraits, findMostFrequentTrait } from './combatMath.js';
 import { SeededRng } from './rng.js';
 
 interface InternalPlayer {
   side: Side;
+  active: boolean;
   name: string;
   avatarId: string;
-  isBot: boolean;
-  botDifficulty?: BotDifficulty;
   connected: boolean;
-  hp: number;
-  maxHp: number;
   gold: number;
   streak: number;
   level: number;
@@ -79,8 +76,6 @@ interface InternalPlayer {
   freeRolls: number;
   augments: AugmentId[];
   emblemTrait: TraitId | null;
-  spells: Record<SpellSlot, SpellId>;
-  spirit: number;
   units: OwnedUnit[];
   items: ItemId[];
   removers: number;
@@ -95,84 +90,84 @@ interface InternalPlayer {
 
 function emptyStats(): PlayerMatchStats {
   return {
-    roundsWon: 0,
-    roundsLost: 0,
+    levelsWon: 0,
+    levelsLost: 0,
     maxStreak: 0,
     evolutions2Star: 0,
     evolutions3Star: 0,
-    perfectParries: 0,
-    spellsCast: 0,
-    pveBossSlain: false,
-    droppedBelow25: false,
+    bossesSlain: 0,
+    goldGifted: 0,
+    used2Colossi: false,
+    droppedBelow25AtLevel: null,
+    survivedLowHpLevels: 0,
     hitTrait6: false,
+    totalDamageDealt: 0,
     unitDamageTotals: {},
     achievements: [],
   };
 }
 
+const ELEMENTAL_HEX_POOL: Array<{ col: number; row: number; kind: ElementalHexKind }> = [
+  { col: 1, row: 5, kind: 'ember' },
+  { col: 6, row: 5, kind: 'bastion' },
+  { col: 3, row: 6, kind: 'mana_well' },
+  { col: 4, row: 4, kind: 'bastion' },
+  { col: 2, row: 4, kind: 'ember' },
+  { col: 5, row: 6, kind: 'mana_well' },
+];
+
 export class GameSession {
   public readonly roomId: string;
-  public mode: 'pvp' | 'solo';
+  public mode: GameMode;
   public rng: SeededRng;
   public phase: GamePhase = 'lobby';
-  public round = 0;
+  public level = 0; // Endless level: 1, 2, 3, ...
+  public teamHp = START_HP;
+  public teamMaxHp = START_HP;
+  public bossesSlain = 0;
   public arenaModifier: ArenaModifierId = 'mod_balanced';
+  public elementalHexes: ElementalHexTile[] = [];
+  public nextEnemyWave: EnemyWaveSpec | null = null;
   public phaseEndsAt = 0;
   public phaseDurationSec = 0;
-  public winnerSide: Side | null = null;
   public lastRoundSummary: RoundResultSummary | null = null;
   public matchSummary: MatchSummary | null = null;
-  public chat: ChatEntry[] = [];
   public startedAt = Date.now();
 
   public players: [InternalPlayer, InternalPlayer];
   public pool = new Map<string, number>();
-
-  /** Active combat simulators (in PvE each side fights its own copy) */
   public combatSim: CombatSimulator | null = null;
-  public pveSimP2: CombatSimulator | null = null;
 
   private uidSeq = 1;
   private pendingEvents: CombatEvent[] = [];
 
-  constructor(roomId: string, mode: 'pvp' | 'solo' = 'solo', seed: number = Date.now()) {
+  constructor(roomId: string, mode: GameMode = 'solo', seed: number = Date.now()) {
     this.roomId = roomId;
     this.mode = mode;
     this.rng = new SeededRng(seed);
     this.players = [
-      this.createPlayer(0, 'Thuần Thú Sư 1', 'avatar_alpaca', false),
-      this.createPlayer(1, mode === 'solo' ? 'Bot Chiến Thuật' : 'Thuần Thú Sư 2', 'avatar_dolphin', mode === 'solo', 'tactical'),
+      this.createPlayer(0, true, 'Thuần Thú Sư 1', 'avatar_alpaca'),
+      this.createPlayer(1, mode === 'coop', 'Thuần Thú Sư 2', 'avatar_dolphin'),
     ];
     this.initPool();
   }
 
-  private createPlayer(
-    side: Side,
-    name: string,
-    avatarId: string,
-    isBot: boolean,
-    botDifficulty?: BotDifficulty
-  ): InternalPlayer {
+  private createPlayer(side: Side, active: boolean, name: string, avatarId: string): InternalPlayer {
     return {
       side,
+      active,
       name,
       avatarId,
-      isBot,
-      botDifficulty,
-      connected: true,
-      hp: START_HP,
-      maxHp: START_HP,
+      connected: active && side === 0,
       gold: START_GOLD,
       streak: 0,
       level: START_LEVEL,
       xp: 0,
-      ready: isBot,
+      ready: false,
       shopLocked: false,
       freeRolls: 0,
       augments: [],
       emblemTrait: null,
-      spells: { ...DEFAULT_SPELLS },
-      spirit: START_SPIRIT,
       units: [],
       items: [],
       removers: 1,
@@ -184,6 +179,10 @@ export class GameSession {
       lastEmote: null,
       stats: emptyStats(),
     };
+  }
+
+  public getActiveSides(): Side[] {
+    return this.mode === 'coop' ? [0, 1] : [0];
   }
 
   private initPool(): void {
@@ -206,36 +205,8 @@ export class GameSession {
     return out;
   }
 
-  public addChat(sender: string, side: Side | 'system', text: string): void {
-    this.chat.push({
-      id: `c_${this.uidSeq++}`,
-      sender,
-      side,
-      text: text.slice(0, 140),
-      at: Date.now(),
-    });
-    if (this.chat.length > MAX_CHAT_HISTORY) {
-      this.chat.splice(0, this.chat.length - MAX_CHAT_HISTORY);
-    }
-  }
-
-  public isPveRound(round = this.round): round is 3 | 7 | 11 {
-    return (PVE_ROUNDS as readonly number[]).includes(round);
-  }
-
-  public isAugmentRound(round = this.round): boolean {
-    return (AUGMENT_ROUNDS as readonly number[]).includes(round);
-  }
-
-  public getMaxBoardUnits(side: Side): number {
-    const p = this.players[side];
-    return p.level + (p.augments.includes('aug_d_sovereign') ? 1 : 0);
-  }
-
-  public getInterest(side: Side): number {
-    const p = this.players[side];
-    const cap = p.augments.includes('aug_s_treasury') ? 6 : 5;
-    return Math.min(cap, Math.floor(p.gold / 10));
+  public isAugmentLevel(level = this.level): boolean {
+    return (AUGMENT_LEVELS as readonly number[]).includes(level);
   }
 
   public getBoardUnits(side: Side): OwnedUnit[] {
@@ -246,46 +217,83 @@ export class GameSession {
     return this.players[side].units.filter((u) => u.location === 'bench');
   }
 
+  public getUsedBoardSlots(side: Side): number {
+    let used = 0;
+    for (const u of this.getBoardUnits(side)) {
+      used += BEAST_DEFS[u.defId]?.slotCost ?? 1;
+    }
+    return used;
+  }
+
+  public getMaxBoardSlots(side: Side): number {
+    const p = this.players[side];
+    return p.level + (p.augments.includes('aug_d_sovereign') ? 1 : 0);
+  }
+
+  public getInterest(side: Side): number {
+    const p = this.players[side];
+    const cap = p.augments.includes('aug_s_treasury') ? 6 : 5;
+    return Math.min(cap, Math.floor(p.gold / 10));
+  }
+
+  private addElementalHex(): void {
+    const unused = ELEMENTAL_HEX_POOL.filter(
+      (cand) => !this.elementalHexes.some((e) => e.col === cand.col && e.row === cand.row)
+    );
+    if (unused.length > 0) {
+      this.elementalHexes.push({ ...unused[0] });
+    }
+  }
+
   public startMatch(overrideModifier?: ArenaModifierId): void {
     this.initPool();
     this.startedAt = Date.now();
-    this.round = 1;
-    this.winnerSide = null;
+    this.level = 1;
+    this.teamHp = START_HP;
+    this.teamMaxHp = START_HP;
+    this.bossesSlain = 0;
     this.lastRoundSummary = null;
     this.matchSummary = null;
-    this.arenaModifier = overrideModifier ?? this.rng.pick(ALL_ARENA_MODIFIER_IDS);
     this.combatSim = null;
-    this.pveSimP2 = null;
+    this.arenaModifier = overrideModifier ?? this.rng.pick(ALL_ARENA_MODIFIER_IDS);
+
+    // Base 3 Elemental Hexes on ally half (+2 with mod_elemental_nexus)
+    this.elementalHexes = ELEMENTAL_HEX_POOL.slice(0, 3).map((h) => ({ ...h }));
+    if (this.arenaModifier === 'mod_elemental_nexus') {
+      this.addElementalHex();
+      this.addElementalHex();
+    }
 
     for (const side of [0, 1] as Side[]) {
       const prev = this.players[side];
-      const p = this.createPlayer(side, prev.name, prev.avatarId, prev.isBot, prev.botDifficulty);
+      const active = side === 0 || this.mode === 'coop';
+      const p = this.createPlayer(side, active, prev.name, prev.avatarId);
       p.connected = prev.connected;
-      p.ready = false;
-      // Starting gift: 1 random sigil + 1 remover
-      p.items.push(this.rng.pick(SIGIL_IDS));
-      // Arena modifier start bonuses
-      if (this.arenaModifier === 'mod_forge') p.items.push(this.rng.pick(SIGIL_IDS));
-      if (this.arenaModifier === 'mod_royal_vault') p.gold += 4;
-      if (this.arenaModifier === 'mod_evolution_pool') p.freeRolls += 1;
-      // Starting 1G unit placed on board so Round 1 never looks empty
-      const starter = this.rng.pick(BEASTS_BY_COST[1]);
-      this.takeFromPool(starter.id);
-      p.units.push({
-        uid: `ow_${this.uidSeq++}`,
-        defId: starter.id,
-        star: 1,
-        location: 'board',
-        col: side === 0 ? 2 : 5,
-        row: 2,
-        benchIndex: -1,
-        items: [],
-      });
+      if (active) {
+        p.items.push(this.rng.pick(SIGIL_IDS));
+        if (this.arenaModifier === 'mod_forge') p.items.push(this.rng.pick(SIGIL_IDS));
+        if (this.arenaModifier === 'mod_royal_vault') p.gold += 5;
+        if (this.arenaModifier === 'mod_evolution_pool') p.freeRolls += 1;
+
+        // Starter 1G beast placed in the player's own lower-half prep zone
+        const starter = this.rng.pick(BEASTS_BY_COST[1]);
+        this.takeFromPool(starter.id);
+        p.units.push({
+          uid: `ow_${this.uidSeq++}`,
+          defId: starter.id,
+          star: 1,
+          location: 'board',
+          col: side === 0 ? 2 : 5,
+          row: 5,
+          benchIndex: -1,
+          items: [],
+        });
+      }
       this.players[side] = p;
-      this.refreshShopInternal(side, true);
+      if (active) this.refreshShopInternal(side, true);
     }
 
-    this.addChat('Hệ Thống', 'system', `Đấu trường: ${ARENA_MODIFIERS[this.arenaModifier].name} — ${ARENA_MODIFIERS[this.arenaModifier].desc}`);
+    this.generateCurrentWave();
     this.enterAugmentPhase();
   }
 
@@ -293,11 +301,16 @@ export class GameSession {
     this.startMatch();
   }
 
+  private generateCurrentWave(): void {
+    const playerCount: 1 | 2 = this.mode === 'coop' ? 2 : 1;
+    this.nextEnemyWave = generateEnemyWave(this.level, playerCount, this.rng);
+  }
+
   private enterAugmentPhase(): void {
     this.phase = 'augment';
     this.phaseDurationSec = AUGMENT_DURATION_SEC;
     this.phaseEndsAt = Date.now() + AUGMENT_DURATION_SEC * 1000;
-    for (const side of [0, 1] as Side[]) {
+    for (const side of this.getActiveSides()) {
       const p = this.players[side];
       p.ready = false;
       p.augmentRerollUsed = false;
@@ -308,9 +321,11 @@ export class GameSession {
   private rollAugmentChoices(p: InternalPlayer): AugmentId[] {
     const owned = new Set(p.augments);
     const pool: AugmentId[] =
-      this.round <= 1
+      this.level <= 1
         ? [...AUGMENTS_BY_TIER.silver, ...AUGMENTS_BY_TIER.gold]
-        : [...AUGMENTS_BY_TIER.gold, ...AUGMENTS_BY_TIER.diamond];
+        : this.level <= 5
+          ? [...AUGMENTS_BY_TIER.gold, ...AUGMENTS_BY_TIER.silver]
+          : [...AUGMENTS_BY_TIER.gold, ...AUGMENTS_BY_TIER.diamond];
     const available = pool.filter((id) => !owned.has(id));
     this.rng.shuffle(available);
     return available.slice(0, 3);
@@ -319,7 +334,7 @@ export class GameSession {
   public rerollAugment(side: Side): boolean {
     if (this.phase !== 'augment') return false;
     const p = this.players[side];
-    if (p.augmentRerollUsed) return false;
+    if (!p.active || p.augmentRerollUsed) return false;
     p.augmentRerollUsed = true;
     p.augmentChoices = this.rollAugmentChoices(p);
     return true;
@@ -328,16 +343,15 @@ export class GameSession {
   public pickAugment(side: Side, augmentId: AugmentId): boolean {
     if (this.phase !== 'augment') return false;
     const p = this.players[side];
-    if (!p.augmentChoices || !p.augmentChoices.includes(augmentId)) return false;
+    if (!p.active || !p.augmentChoices || !p.augmentChoices.includes(augmentId)) return false;
 
     p.augments.push(augmentId);
     p.augmentChoices = null;
     p.ready = true;
     this.applyAugmentImmediate(side, augmentId);
 
-    if (this.players[0].augmentChoices === null && this.players[1].augmentChoices === null) {
-      this.enterPrepPhase();
-    }
+    const allDone = this.getActiveSides().every((s) => this.players[s].augmentChoices === null);
+    if (allDone) this.enterPrepPhase();
     return true;
   }
 
@@ -345,17 +359,22 @@ export class GameSession {
     const p = this.players[side];
     switch (id) {
       case 'aug_s_treasury':
-        p.gold += 8;
+        p.gold += 10;
+        break;
+      case 'aug_s_hex_blessing':
+        this.addElementalHex();
         break;
       case 'aug_s_anvil':
         p.items.push(this.rng.pick(SIGIL_IDS));
         p.removers += 1;
-        p.gold += 3;
+        p.gold += 4;
         break;
       case 'aug_g_emblem': {
         const trait = findMostFrequentTrait(this.getBoardUnits(side));
         p.emblemTrait = trait;
-        const match = BEASTS_BY_COST[3].find((b) => b.origin === trait || b.element === trait) ?? BEASTS_BY_COST[3][0];
+        const match =
+          BEASTS_BY_COST[3].find((b) => b.origin === trait || b.element === trait) ??
+          BEASTS_BY_COST[3][0];
         this.grantUnitToBench(side, match.id);
         break;
       }
@@ -363,23 +382,23 @@ export class GameSession {
         p.freeRolls += 2;
         break;
       case 'aug_g_merchant':
-        this.addXp(side, 10);
+        this.addXp(side, 12);
         break;
       case 'aug_d_sovereign':
         p.items.push(this.rng.pick(SIGIL_IDS));
         break;
-      case 'aug_d_golden': {
-        p.gold += 22;
+      case 'aug_d_golden':
+        p.gold += 24;
         p.items.push(this.rng.pick(COMBINED_ITEM_IDS));
-        const unit4 = this.rng.pick(BEASTS_BY_COST[4]);
-        this.grantUnitToBench(side, unit4.id);
+        this.grantUnitToBench(side, this.rng.pick(BEASTS_BY_COST[4]).id);
         break;
-      }
-      case 'aug_d_legend': {
-        const unit5 = this.rng.pick(BEASTS_BY_COST[5]);
-        this.grantUnitToBench(side, unit5.id);
+      case 'aug_d_star_forge':
+        p.gold += 12;
+        p.freeRolls += 3;
         break;
-      }
+      case 'aug_d_legend':
+        this.grantUnitToBench(side, this.rng.pick(BEASTS_BY_COST[5]).id);
+        break;
       default:
         break;
     }
@@ -395,7 +414,7 @@ export class GameSession {
       star: 1,
       location: 'bench',
       col: side === 0 ? 0 : 4,
-      row: 0,
+      row: 5,
       benchIndex: idx,
       items: [],
     };
@@ -409,21 +428,28 @@ export class GameSession {
     this.phaseDurationSec = PREP_DURATION_SEC;
     this.phaseEndsAt = Date.now() + PREP_DURATION_SEC * 1000;
     this.combatSim = null;
-    this.pveSimP2 = null;
 
-    for (const side of [0, 1] as Side[]) {
+    if (!this.nextEnemyWave || this.nextEnemyWave.level !== this.level) {
+      this.generateCurrentWave();
+    }
+
+    for (const side of this.getActiveSides()) {
       const p = this.players[side];
       p.ready = false;
       p.augmentChoices = null;
-      if (this.round > 1) {
+      // Complete any deferred board+bench triples bought during combat!
+      this.tryAutoMerge(side);
+
+      if (this.level > 1) {
         if (p.augments.includes('aug_g_merchant')) p.freeRolls += 1;
         if (this.arenaModifier === 'mod_evolution_pool') p.freeRolls += 1;
         if (!p.shopLocked) this.refreshShopInternal(side, true);
         p.shopLocked = false;
       }
-      // Track trait 6 achievement
-      const traits = countBoardTraits(this.getBoardUnits(side), p.emblemTrait);
-      if (traits.some((t) => t.tier >= 3)) p.stats.hitTrait6 = true;
+
+      const board = this.getBoardUnits(side);
+      const colossiCount = board.filter((u) => (BEAST_DEFS[u.defId]?.slotCost ?? 1) === 2).length;
+      if (colossiCount >= 2) p.stats.used2Colossi = true;
     }
   }
 
@@ -435,20 +461,15 @@ export class GameSession {
   }
 
   private returnToPool(defId: string, copies: number): void {
-    const cur = this.pool.get(defId) ?? 0;
-    this.pool.set(defId, cur + copies);
+    this.pool.set(defId, (this.pool.get(defId) ?? 0) + copies);
   }
 
   private refreshShopInternal(side: Side, free: boolean): boolean {
     const p = this.players[side];
     if (!free) {
-      if (p.freeRolls > 0) {
-        p.freeRolls--;
-      } else if (p.gold >= ROLL_COST) {
-        p.gold -= ROLL_COST;
-      } else {
-        return false;
-      }
+      if (p.freeRolls > 0) p.freeRolls--;
+      else if (p.gold >= ROLL_COST) p.gold -= ROLL_COST;
+      else return false;
     }
 
     const odds = SHOP_ODDS[p.level] ?? SHOP_ODDS[MAX_LEVEL];
@@ -465,21 +486,20 @@ export class GameSession {
           break;
         }
       }
-      // Build weighted list of available pool cards at that tier (fallback to lower tiers if depleted)
       let chosen: string | null = null;
-      for (let fallbackTier = tier; fallbackTier >= 1 && !chosen; fallbackTier--) {
-        const candidates = BEASTS_BY_COST[fallbackTier].filter((b) => (this.pool.get(b.id) ?? 0) > 0);
-        if (candidates.length > 0) {
-          const totalWeight = candidates.reduce((s, c) => s + (this.pool.get(c.id) ?? 0), 0);
-          let w = this.rng.next() * totalWeight;
-          for (const c of candidates) {
+      for (let fb = tier; fb >= 1 && !chosen; fb--) {
+        const cands = BEASTS_BY_COST[fb].filter((b) => (this.pool.get(b.id) ?? 0) > 0);
+        if (cands.length > 0) {
+          const totalW = cands.reduce((s, c) => s + (this.pool.get(c.id) ?? 0), 0);
+          let w = this.rng.next() * totalW;
+          for (const c of cands) {
             w -= this.pool.get(c.id) ?? 0;
             if (w <= 0) {
               chosen = c.id;
               break;
             }
           }
-          if (!chosen) chosen = candidates[candidates.length - 1].id;
+          if (!chosen) chosen = cands[cands.length - 1].id;
         }
       }
       newShop.push({ defId: chosen, bought: false });
@@ -488,21 +508,27 @@ export class GameSession {
     return true;
   }
 
+  private isEconomyPhase(): boolean {
+    return this.phase === 'prep' || this.phase === 'combat';
+  }
+
+  /** UNLOCKED in BOTH prep and combat! */
   public rollShop(side: Side): boolean {
-    if (this.phase !== 'prep') return false;
+    if (!this.isEconomyPhase() || !this.players[side].active) return false;
     return this.refreshShopInternal(side, false);
   }
 
   public toggleShopLock(side: Side): boolean {
-    const p = this.players[side];
-    p.shopLocked = !p.shopLocked;
-    return p.shopLocked;
+    if (!this.players[side].active) return false;
+    this.players[side].shopLocked = !this.players[side].shopLocked;
+    return this.players[side].shopLocked;
   }
 
+  /** UNLOCKED in BOTH prep and combat! */
   public buyXp(side: Side): boolean {
-    if (this.phase !== 'prep') return false;
+    if (!this.isEconomyPhase()) return false;
     const p = this.players[side];
-    if (p.level >= MAX_LEVEL || p.gold < BUY_XP_COST) return false;
+    if (!p.active || p.level >= MAX_LEVEL || p.gold < BUY_XP_COST) return false;
     p.gold -= BUY_XP_COST;
     this.addXp(side, BUY_XP_AMOUNT);
     return true;
@@ -516,9 +542,7 @@ export class GameSession {
       if (p.xp >= req) {
         p.xp -= req;
         p.level++;
-      } else {
-        break;
-      }
+      } else break;
     }
     if (p.level >= MAX_LEVEL) p.xp = 0;
   }
@@ -531,27 +555,31 @@ export class GameSession {
     return -1;
   }
 
-  private findFreeBoardSlot(side: Side): { col: number; row: number } | null {
-    const board = this.getBoardUnits(side);
-    const used = new Set(board.map((u) => `${u.col},${u.row}`));
-    const cols = side === 0 ? [2, 1, 3, 0] : [5, 6, 4, 7];
-    const rows = [2, 3, 1, 4, 0, 5];
-    for (const c of cols) {
-      for (const r of rows) {
+  private findFreeBoardHex(side: Side): { col: number; row: number } | null {
+    const allBoard = [...this.getBoardUnits(0), ...this.getBoardUnits(1)];
+    const used = new Set(allBoard.map((u) => `${u.col},${u.row}`));
+    const cols = this.mode === 'solo' ? [3, 4, 2, 5, 1, 6, 0, 7] : side === 0 ? [2, 3, 1, 0] : [5, 4, 6, 7];
+    const rows = [4, 5, 6, 7];
+    for (const r of rows) {
+      for (const c of cols) {
         if (!used.has(`${c},${r}`)) return { col: c, row: r };
       }
     }
     return null;
   }
 
-  public canMergeImmediately(side: Side, defId: string): boolean {
-    const copies = this.players[side].units.filter((u) => u.defId === defId && u.star === 1);
+  public canMergeImmediately(side: Side, defId: string, benchOnly = false): boolean {
+    const copies = this.players[side].units.filter(
+      (u) => u.defId === defId && u.star === 1 && (!benchOnly || u.location === 'bench')
+    );
     return copies.length >= 2;
   }
 
+  /** UNLOCKED in BOTH prep and combat! */
   public buyShopSlot(side: Side, index: number): { ok: boolean; reason?: string } {
-    if (this.phase !== 'prep') return { ok: false, reason: 'Không phải pha chuẩn bị.' };
+    if (!this.isEconomyPhase()) return { ok: false, reason: 'Không thể mua tướng lúc này.' };
     const p = this.players[side];
+    if (!p.active) return { ok: false, reason: 'Người chơi không hoạt động.' };
     const slot = p.shop[index];
     if (!slot || slot.bought || !slot.defId) return { ok: false, reason: 'Ô cửa hàng trống.' };
     const def = BEAST_DEFS[slot.defId];
@@ -559,9 +587,10 @@ export class GameSession {
     if (p.gold < def.cost) return { ok: false, reason: 'Không đủ vàng.' };
 
     const freeBench = this.findFreeBenchSlot(side);
-    const willMerge = this.canMergeImmediately(side, def.id);
+    const benchOnly = this.phase === 'combat';
+    const willMerge = this.canMergeImmediately(side, def.id, benchOnly);
     if (freeBench === -1 && !willMerge) {
-      return { ok: false, reason: 'Hàng chờ đã đầy.' };
+      return { ok: false, reason: 'Hàng chờ 12 ô đã đầy.' };
     }
 
     p.gold -= def.cost;
@@ -574,7 +603,7 @@ export class GameSession {
       star: 1,
       location: 'bench',
       col: side === 0 ? 0 : 4,
-      row: 0,
+      row: 5,
       benchIndex: freeBench === -1 ? 99 : freeBench,
       items: [],
     };
@@ -583,9 +612,13 @@ export class GameSession {
     return { ok: true };
   }
 
-  /** Cascading 3-of-a-kind merge (1★ -> 2★ -> 3★) emitting star_up & evolve events */
+  /**
+   * Cascading 3-of-a-kind merge (1★ -> 2★ -> 3★).
+   * During 'combat', only merges copies sitting on the Bench; board+bench merges happen immediately on return to 'prep'!
+   */
   public tryAutoMerge(side: Side): number {
     const p = this.players[side];
+    const benchOnly = this.phase === 'combat';
     let mergedCount = 0;
     let changed = true;
 
@@ -595,13 +628,13 @@ export class GameSession {
         const groups = new Map<string, OwnedUnit[]>();
         for (const u of p.units) {
           if (u.star !== star) continue;
+          if (benchOnly && u.location !== 'bench') continue;
           const list = groups.get(u.defId) ?? [];
           list.push(u);
           groups.set(u.defId, list);
         }
         for (const [defId, list] of groups.entries()) {
           if (list.length < 3) continue;
-          // Prefer keeping a unit already on board
           list.sort((a, b) => (a.location === 'board' ? -1 : b.location === 'board' ? 1 : 0));
           const keep = list[0];
           const consumed = [list[1], list[2]];
@@ -609,7 +642,6 @@ export class GameSession {
           const nextStar = (star + 1) as 2 | 3;
           const newModel = getBeastModel(defId, nextStar);
 
-          // Combine items up to max 3; return overflow to bag
           const allItems: ItemId[] = [...keep.items];
           for (const c of consumed) allItems.push(...c.items);
           keep.items = allItems.slice(0, MAX_ITEMS_PER_UNIT);
@@ -626,10 +658,10 @@ export class GameSession {
           }
 
           const evolved = oldModel !== newModel;
-          const worldPos =
+          const wp =
             keep.location === 'board'
-              ? boardToWorld(keep.col, keep.row)
-              : benchToWorld(side, keep.benchIndex);
+              ? hexToWorld(keep.col, keep.row)
+              : benchToWorld(keep.benchIndex);
           this.pendingEvents.push({
             type: 'star_up',
             side,
@@ -637,8 +669,9 @@ export class GameSession {
             defId,
             star: nextStar,
             evolved,
-            x: worldPos.x,
-            z: worldPos.z,
+            x: wp.x,
+            z: wp.z,
+            onBench: keep.location === 'bench',
           });
           if (evolved) {
             this.pendingEvents.push({
@@ -649,8 +682,8 @@ export class GameSession {
               star: nextStar,
               oldModel,
               newModel,
-              x: worldPos.x,
-              z: worldPos.z,
+              x: wp.x,
+              z: wp.z,
             });
           }
 
@@ -675,22 +708,61 @@ export class GameSession {
     row?: number,
     benchIndex?: number
   ): { ok: boolean; reason?: string } {
-    if (this.phase !== 'prep') return { ok: false, reason: 'Không thể xếp thú khi đang giao tranh.' };
+    if (!this.isEconomyPhase()) return { ok: false, reason: 'Không thể xếp thú lúc này.' };
     const p = this.players[side];
     const unit = p.units.find((u) => u.uid === uid);
     if (!unit) return { ok: false, reason: 'Không tìm thấy thú.' };
 
+    // During COMBAT: only bench-to-bench swaps are permitted; board units are locked!
+    if (this.phase === 'combat') {
+      if (unit.location !== 'bench' || toLocation !== 'bench') {
+        return { ok: false, reason: 'Không thể di chuyển linh thú đang đánh trên sân.' };
+      }
+      const targetIdx = Math.max(0, Math.min(BENCH_SIZE - 1, benchIndex ?? this.findFreeBenchSlot(side)));
+      const occupant = p.units.find(
+        (u) => u.uid !== uid && u.location === 'bench' && u.benchIndex === targetIdx
+      );
+      if (occupant) occupant.benchIndex = unit.benchIndex;
+      unit.benchIndex = targetIdx;
+      return { ok: true };
+    }
+
+    // PREP phase: full board + bench movement respecting 1-unit-per-hex & slotCost
     if (toLocation === 'board') {
-      const minCol = side === 0 ? 0 : 4;
-      const maxCol = side === 0 ? 3 : 7;
-      const targetCol = Math.max(minCol, Math.min(maxCol, col ?? minCol));
-      const targetRow = Math.max(0, Math.min(BOARD_ROWS - 1, row ?? 0));
+      const targetCol = col ?? (side === 0 ? 2 : 5);
+      const targetRow = row ?? 5;
+      if (!isAllyPrepHex(targetCol, targetRow, side, this.mode)) {
+        return { ok: false, reason: 'Chỉ được đặt thú trong vùng lục giác của bạn!' };
+      }
+
+      // Check partner's occupied hex (never stack or steal partner's hex)
+      const partnerSide: Side = side === 0 ? 1 : 0;
+      if (this.mode === 'coop') {
+        const partnerOcc = this.players[partnerSide].units.find(
+          (u) => u.location === 'board' && u.col === targetCol && u.row === targetRow
+        );
+        if (partnerOcc) return { ok: false, reason: 'Ô lục giác này đã có thú đồng đội!' };
+      }
+
       const occupant = p.units.find(
         (u) => u.uid !== uid && u.location === 'board' && u.col === targetCol && u.row === targetRow
       );
 
-      if (!occupant && unit.location === 'bench' && this.getBoardUnits(side).length >= this.getMaxBoardUnits(side)) {
-        return { ok: false, reason: `Đã đạt tối đa ${this.getMaxBoardUnits(side)} thú trên sân.` };
+      // Validate 2-Slot capacity when moving from bench to board
+      if (unit.location === 'bench') {
+        const unitCost = BEAST_DEFS[unit.defId]?.slotCost ?? 1;
+        const occCost = occupant ? (BEAST_DEFS[occupant.defId]?.slotCost ?? 1) : 0;
+        const nextUsed = this.getUsedBoardSlots(side) + unitCost - occCost;
+        const maxSlots = this.getMaxBoardSlots(side);
+        if (nextUsed > maxSlots) {
+          return {
+            ok: false,
+            reason:
+              unitCost === 2
+                ? `Cự thú tốn 2 Slot! Cần ${nextUsed}/${maxSlots} Slot trống.`
+                : `Đã đạt tối đa ${maxSlots} Slot đội hình.`,
+          };
+        }
       }
 
       if (occupant) {
@@ -709,6 +781,15 @@ export class GameSession {
       const occupant = p.units.find(
         (u) => u.uid !== uid && u.location === 'bench' && u.benchIndex === targetIdx
       );
+      if (occupant && unit.location === 'board') {
+        const unitCost = BEAST_DEFS[unit.defId]?.slotCost ?? 1;
+        const occCost = BEAST_DEFS[occupant.defId]?.slotCost ?? 1;
+        const nextUsed = this.getUsedBoardSlots(side) + occCost - unitCost;
+        const maxSlots = this.getMaxBoardSlots(side);
+        if (nextUsed > maxSlots) {
+          return { ok: false, reason: `Không đủ Slot để đổi vào Cự Thú 2 Slot (${nextUsed}/${maxSlots})!` };
+        }
+      }
       if (occupant) {
         occupant.location = unit.location;
         occupant.col = unit.col;
@@ -721,88 +802,109 @@ export class GameSession {
     }
   }
 
-  public sellUnit(side: Side, uid: string): { ok: boolean; goldGained: number } {
-    if (this.phase !== 'prep') return { ok: false, goldGained: 0 };
+  /** Selling works on Board+Bench in Prep, and ONLY on Bench in Combat! */
+  public sellUnit(side: Side, uid: string): { ok: boolean; goldGained: number; reason?: string } {
+    if (!this.isEconomyPhase()) return { ok: false, goldGained: 0, reason: 'Không thể bán lúc này.' };
     const p = this.players[side];
     const idx = p.units.findIndex((u) => u.uid === uid);
-    if (idx === -1) return { ok: false, goldGained: 0 };
+    if (idx === -1) return { ok: false, goldGained: 0, reason: 'Không tìm thấy thú.' };
     const unit = p.units[idx];
+    if (this.phase === 'combat' && unit.location !== 'bench') {
+      return { ok: false, goldGained: 0, reason: 'Không thể bán linh thú đang chiến đấu trên sân.' };
+    }
+
     const def = BEAST_DEFS[unit.defId];
     const refund = SELL_VALUES[def.cost][unit.star];
     const copies = unit.star === 1 ? 1 : unit.star === 2 ? 3 : 9;
+    const wp =
+      unit.location === 'board'
+        ? hexToWorld(unit.col, unit.row)
+        : benchToWorld(unit.benchIndex);
 
-    // Return items to bag
-    if (unit.items.length > 0) {
-      p.items.push(...unit.items);
-    }
+    if (unit.items.length > 0) p.items.push(...unit.items);
     this.returnToPool(unit.defId, copies);
     p.gold += refund;
     p.units.splice(idx, 1);
+
+    this.pendingEvents.push({
+      type: 'unit_sold',
+      side,
+      x: wp.x,
+      z: wp.z,
+      gold: refund,
+    });
     return { ok: true, goldGained: refund };
   }
 
   public equipItem(side: Side, itemIndex: number, uid: string): { ok: boolean; reason?: string; combined?: ItemId } {
-    if (this.phase !== 'prep') return { ok: false, reason: 'Chỉ lắp trang bị ở Pha Chuẩn Bị.' };
+    if (!this.isEconomyPhase()) return { ok: false, reason: 'Không thể lắp trang bị lúc này.' };
     const p = this.players[side];
     const item = p.items[itemIndex];
     const unit = p.units.find((u) => u.uid === uid);
     if (!item || !unit) return { ok: false, reason: 'Trang bị hoặc thú không hợp lệ.' };
+    if (this.phase === 'combat' && unit.location !== 'bench') {
+      return { ok: false, reason: 'Trong giao tranh chỉ lắp được cho thú trên Hàng Chờ.' };
+    }
 
-    // If installing a sigil on a unit that already holds a sigil, try fusing!
     if (isSigil(item)) {
-      const existingSigilIdx = unit.items.findIndex((i) => isSigil(i));
-      if (existingSigilIdx !== -1) {
-        const existingSigil = unit.items[existingSigilIdx];
-        if (existingSigil === item) {
-          return { ok: false, reason: 'Hai Ấn cùng hệ không thể hợp nhất!' };
-        }
-        const combined = combineSigils(existingSigil, item);
+      const existingIdx = unit.items.findIndex((i) => isSigil(i));
+      if (existingIdx !== -1) {
+        const existing = unit.items[existingIdx];
+        if (existing === item) return { ok: false, reason: 'Hai Ấn cùng hệ không thể hợp nhất!' };
+        const combined = combineSigils(existing, item);
         if (combined) {
-          unit.items[existingSigilIdx] = combined;
+          unit.items[existingIdx] = combined;
           p.items.splice(itemIndex, 1);
           return { ok: true, combined };
         }
       }
     }
 
-    if (unit.items.length >= MAX_ITEMS_PER_UNIT) {
-      return { ok: false, reason: 'Thú đã đeo tối đa 3 trang bị.' };
-    }
+    if (unit.items.length >= MAX_ITEMS_PER_UNIT) return { ok: false, reason: 'Thú đã đeo tối đa 3 trang bị.' };
     unit.items.push(item);
     p.items.splice(itemIndex, 1);
     return { ok: true };
   }
 
   public useRemover(side: Side, uid: string): { ok: boolean; reason?: string } {
-    if (this.phase !== 'prep') return { ok: false, reason: 'Chỉ tháo đồ ở Pha Chuẩn Bị.' };
+    if (!this.isEconomyPhase()) return { ok: false, reason: 'Không thể tháo đồ lúc này.' };
     const p = this.players[side];
     if (p.removers <= 0) return { ok: false, reason: 'Không còn Búa Tách Trang Bị.' };
     const unit = p.units.find((u) => u.uid === uid);
     if (!unit || unit.items.length === 0) return { ok: false, reason: 'Thú không mang trang bị.' };
+    if (this.phase === 'combat' && unit.location !== 'bench') {
+      return { ok: false, reason: 'Trong giao tranh chỉ tháo đồ trên Hàng Chờ.' };
+    }
     p.items.push(...unit.items);
     unit.items = [];
     p.removers--;
     return { ok: true };
   }
 
-  public setSpell(side: Side, slot: SpellSlot, spellId: SpellId): boolean {
-    if (this.phase !== 'prep' && this.phase !== 'lobby' && this.phase !== 'augment') return false;
-    if (!SPELLS_BY_SLOT[slot].includes(spellId)) return false;
-    if (!SPELL_DEFS[spellId]) return false;
-    this.players[side].spells[slot] = spellId;
-    return true;
+  public sendGold(fromSide: Side, amount: 10 | 25): { ok: boolean; reason?: string } {
+    if (this.mode !== 'coop') return { ok: false, reason: 'Chỉ dùng được trong chế độ Co-op 2 người.' };
+    if (!this.isEconomyPhase()) return { ok: false, reason: 'Chỉ chuyển vàng trong trận đấu.' };
+    const toSide: Side = fromSide === 0 ? 1 : 0;
+    const from = this.players[fromSide];
+    const to = this.players[toSide];
+    if (from.gold < amount) return { ok: false, reason: `Không đủ ${amount}G để chuyển.` };
+    from.gold -= amount;
+    to.gold += amount;
+    from.stats.goldGifted += amount;
+    this.pendingEvents.push({ type: 'gold_gift', fromSide, toSide, amount });
+    return { ok: true };
   }
 
   public toggleReady(side: Side): boolean {
+    if (!this.players[side].active) return false;
     if (this.phase === 'lobby') {
       this.players[side].ready = !this.players[side].ready;
       return this.players[side].ready;
     }
     if (this.phase === 'prep') {
       this.players[side].ready = !this.players[side].ready;
-      if (this.players[0].ready && this.players[1].ready) {
-        this.startCombat();
-      }
+      const allReady = this.getActiveSides().every((s) => this.players[s].ready);
+      if (allReady) this.startCombat();
       return this.players[side].ready;
     }
     return false;
@@ -810,92 +912,63 @@ export class GameSession {
 
   public autoFillBoardIfUnderCap(side: Side): void {
     const p = this.players[side];
-    while (this.getBoardUnits(side).length < this.getMaxBoardUnits(side)) {
+    const maxSlots = this.getMaxBoardSlots(side);
+    while (this.getUsedBoardSlots(side) < maxSlots) {
       const bench = this.getBenchUnits(side);
-      if (bench.length === 0) break;
-      const slot = this.findFreeBoardSlot(side);
-      if (!slot) break;
-      const pick = bench[0];
-      pick.location = 'board';
-      pick.col = slot.col;
-      pick.row = slot.row;
-      pick.benchIndex = -1;
+      const fit = bench.find(
+        (u) => this.getUsedBoardSlots(side) + (BEAST_DEFS[u.defId]?.slotCost ?? 1) <= maxSlots
+      );
+      if (!fit) break;
+      const hex = this.findFreeBoardHex(side);
+      if (!hex) break;
+      fit.location = 'board';
+      fit.col = hex.col;
+      fit.row = hex.row;
+      fit.benchIndex = -1;
     }
-    // Check trait 6 again
-    const traits = countBoardTraits(this.getBoardUnits(side), p.emblemTrait);
+    // Check trait 6 achievement across combined team
+    const allUnits = this.getActiveSides().flatMap((s) => this.getBoardUnits(s));
+    const traits = countBoardTraits(allUnits, p.emblemTrait);
     if (traits.some((t) => t.tier >= 3)) p.stats.hitTrait6 = true;
   }
 
   public startCombat(): void {
-    for (const s of [0, 1] as Side[]) {
+    for (const s of this.getActiveSides()) {
       this.autoFillBoardIfUnderCap(s);
     }
 
-    this.phase = 'combat';
-    this.phaseDurationSec = 35;
-    this.phaseEndsAt = Date.now() + 35_000;
-
-    const p0Input = {
-      side: 0 as Side,
-      units: this.getBoardUnits(0),
-      augments: [...this.players[0].augments],
-      emblemTrait: this.players[0].emblemTrait,
-      spells: { ...this.players[0].spells },
-      pactBonusRounds: this.players[0].pactBonusRounds,
-    };
-    const p1Input = {
-      side: 1 as Side,
-      units: this.getBoardUnits(1),
-      augments: [...this.players[1].augments],
-      emblemTrait: this.players[1].emblemTrait,
-      spells: { ...this.players[1].spells },
-      pactBonusRounds: this.players[1].pactBonusRounds,
-    };
-
-    const isPve = this.isPveRound();
-    this.combatSim = new CombatSimulator(p0Input, p1Input, {
-      seed: this.rng.int(1, 999999),
-      isPve,
-      pveRound: isPve ? (this.round as 3 | 7 | 11) : null,
-      arenaModifier: this.arenaModifier,
-    });
-
-    if (isPve) {
-      // P2 fights its own PvE mirror
-      const p2Mirror = { ...p1Input, side: 0 as Side };
-      this.pveSimP2 = new CombatSimulator(p2Mirror, p0Input, {
-        seed: this.rng.int(1, 999999),
-        isPve: true,
-        pveRound: this.round as 3 | 7 | 11,
-        arenaModifier: this.arenaModifier,
-      });
-    } else {
-      this.pveSimP2 = null;
+    if (!this.nextEnemyWave || this.nextEnemyWave.level !== this.level) {
+      this.generateCurrentWave();
     }
+
+    this.phase = 'combat';
+    this.phaseDurationSec = COMBAT_MAX_SEC;
+    this.phaseEndsAt = Date.now() + COMBAT_MAX_SEC * 1000;
+
+    const allies = this.getActiveSides().map((side) => ({
+      side,
+      units: this.getBoardUnits(side),
+      augments: [...this.players[side].augments],
+      emblemTrait: this.players[side].emblemTrait,
+      pactBonusRounds: this.players[side].pactBonusRounds,
+    }));
+
+    this.combatSim = new CombatSimulator(allies, this.nextEnemyWave!, {
+      seed: this.rng.int(1, 999999),
+      arenaModifier: this.arenaModifier,
+      elementalHexes: this.elementalHexes,
+    });
   }
 
   public stepCombat(): CombatFrameSnapshot | null {
     if (this.phase !== 'combat' || !this.combatSim) return null;
 
     this.combatSim.step();
-    if (this.pveSimP2 && !this.pveSimP2.finished) {
-      this.pveSimP2.step();
-    }
-
     const frame = this.combatSim.getSnapshot();
     const extraEvents = this.drainEvents();
     if (extraEvents.length > 0) frame.events.push(...extraEvents);
 
-    // Mirror spirit energy for UI
-    this.players[0].spirit = frame.spirit[0];
-    this.players[1].spirit = this.pveSimP2 ? Math.round(this.pveSimP2.spirit[0]) : frame.spirit[1];
-
     if (this.combatSim.finished) {
-      // Fast-finish P2 PvE mirror if needed
-      if (this.pveSimP2) {
-        let guard = 0;
-        while (!this.pveSimP2.finished && guard++ < 400) this.pveSimP2.step();
-      }
       this.resolveCombatEnd();
     }
     return frame;
@@ -905,11 +978,13 @@ export class GameSession {
     const res = this.combatSim?.result;
     if (!res) return;
 
-    // Accumulate damage stats & perfect parries
+    // Accumulate per-unit & per-player damage totals
     for (const entry of res.damageMeter) {
-      if (entry.isSummon) continue;
-      if (this.isPveRound() && entry.side === 1) continue;
-      const p = this.players[entry.side];
+      if (entry.isSummon || entry.team !== 0) continue;
+      const side: Side = entry.ownerSide === 1 ? 1 : 0;
+      const p = this.players[side];
+      const dmg = entry.physical + entry.magic + entry.trueDmg;
+      p.stats.totalDamageDealt += dmg;
       const prev = p.stats.unitDamageTotals[entry.defId] ?? {
         defId: entry.defId,
         star: entry.star,
@@ -918,7 +993,7 @@ export class GameSession {
         trueDmg: 0,
         kills: 0,
       };
-      prev.star = entry.star > prev.star ? entry.star : prev.star;
+      if (entry.star > prev.star) prev.star = entry.star;
       prev.physical += entry.physical;
       prev.magic += entry.magic;
       prev.trueDmg += entry.trueDmg;
@@ -926,108 +1001,94 @@ export class GameSession {
       p.stats.unitDamageTotals[entry.defId] = prev;
     }
 
-    this.players[0].stats.perfectParries += res.perfectParries[0];
-    this.players[0].stats.spellsCast += res.spellsCast[0];
-    if (!this.isPveRound()) {
-      this.players[1].stats.perfectParries += res.perfectParries[1];
-      this.players[1].stats.spellsCast += res.spellsCast[1];
-    }
-
-    let dmgToP0 = 0;
-    let dmgToP1 = 0;
+    const bossLevel = isBossLevel(this.level);
+    let damageTaken = 0;
+    let hpHealed = 0;
     let rewardsNote = '';
-    let pveCleared: [boolean, boolean] | undefined;
 
-    if (this.isPveRound()) {
-      const wave = PVE_WAVES[this.round as 3 | 7 | 11];
-      const p0Clear = !!res.pveCleared;
-      const p1Clear = this.pveSimP2 ? !!this.pveSimP2.result?.pveCleared : true;
-      pveCleared = [p0Clear, p1Clear];
+    if (res.winnerSide === 0) {
+      for (const s of this.getActiveSides()) {
+        const p = this.players[s];
+        p.gold += 1;
+        p.streak = p.streak >= 0 ? p.streak + 1 : 1;
+        p.stats.levelsWon++;
+        if (p.stats.droppedBelow25AtLevel !== null) p.stats.survivedLowHpLevels++;
+      }
 
-      for (const [side, cleared] of [[0, p0Clear], [1, p1Clear]] as [Side, boolean][]) {
-        const p = this.players[side];
-        if (cleared) {
-          for (let i = 0; i < wave.rewardSigils; i++) p.items.push(this.rng.pick(SIGIL_IDS));
-          p.gold += wave.rewardGold;
-          p.removers += wave.rewardRemover;
-          for (let i = 0; i < wave.rewardCombined; i++) p.items.push(this.rng.pick(COMBINED_ITEM_IDS));
-          if (wave.round === 11 && (side === 0 ? res.pveBossSlain : this.pveSimP2?.result?.pveBossSlain)) {
-            p.stats.pveBossSlain = true;
-          }
-        } else {
-          p.items.push(this.rng.pick(SIGIL_IDS)); // consolation sigil
-          const lossDmg = pveLossDamage(this.round);
-          if (side === 0) dmgToP0 = lossDmg;
-          else dmgToP1 = lossDmg;
+      if (bossLevel) {
+        this.bossesSlain++;
+        hpHealed = BOSS_WIN_HEAL_HP;
+        this.teamHp = Math.min(this.teamMaxHp, this.teamHp + hpHealed);
+        const bonusGold = 4 + Math.floor(this.level / 5) * 2;
+        const dropCombined = this.level % 10 === 0;
+        for (const s of this.getActiveSides()) {
+          const p = this.players[s];
+          p.gold += bonusGold;
+          p.items.push(this.rng.pick(SIGIL_IDS));
+          p.items.push(this.rng.pick(SIGIL_IDS));
+          if (dropCombined) p.items.push(this.rng.pick(COMBINED_ITEM_IDS));
+          else p.removers += 1;
+          p.stats.bossesSlain++;
+        }
+        rewardsNote = `Hạ Boss! +${hpHealed} HP, +${bonusGold}G & Rương Kho Báu`;
+        this.pendingEvents.push({ type: 'loot_drop', x: 0, z: -2, kind: dropCombined ? 'item' : 'sigil' });
+      }
+    } else {
+      damageTaken = calcCoopLossDamage(this.level, Math.max(1, res.survivingEnemies), res.bossAlive);
+      this.teamHp = Math.max(0, this.teamHp - damageTaken);
+      for (const s of this.getActiveSides()) {
+        const p = this.players[s];
+        p.streak = p.streak <= 0 ? p.streak - 1 : -1;
+        p.stats.levelsLost++;
+        if (this.teamHp <= LOW_HP_WARNING && p.stats.droppedBelow25AtLevel === null) {
+          p.stats.droppedBelow25AtLevel = this.level;
         }
       }
-      rewardsNote = p0Clear ? `Rương Kho Báu mở! +${wave.rewardSigils} Ấn, +${wave.rewardGold}G` : 'Nhận 1 Ấn an ủi';
-      this.pendingEvents.push({ type: 'loot_drop', side: 0, x: 4, z: 0, kind: wave.rewardCombined ? 'item' : 'sigil' });
-    } else {
-      const baseDmg = baseRoundDamage(this.round);
-      if (res.winnerSide === 0) {
-        dmgToP1 = baseDmg + res.survivorDmgP1;
-        this.players[0].gold += 1;
-        this.players[0].streak = this.players[0].streak >= 0 ? this.players[0].streak + 1 : 1;
-        this.players[1].streak = this.players[1].streak <= 0 ? this.players[1].streak - 1 : -1;
-        this.players[0].stats.roundsWon++;
-        this.players[1].stats.roundsLost++;
-      } else if (res.winnerSide === 1) {
-        dmgToP0 = baseDmg + res.survivorDmgP2;
-        this.players[1].gold += 1;
-        this.players[1].streak = this.players[1].streak >= 0 ? this.players[1].streak + 1 : 1;
-        this.players[0].streak = this.players[0].streak <= 0 ? this.players[0].streak - 1 : -1;
-        this.players[1].stats.roundsWon++;
-        this.players[0].stats.roundsLost++;
-      } else {
-        dmgToP0 = baseDmg;
-        dmgToP1 = baseDmg;
+
+      // Check Khế Ước Bất Diệt (aug_d_pact)
+      if (this.teamHp <= 0) {
+        const pactHolder = this.getActiveSides().find(
+          (s) => this.players[s].augments.includes('aug_d_pact') && !this.players[s].pactUsed
+        );
+        if (pactHolder !== undefined) {
+          this.players[pactHolder].pactUsed = true;
+          this.teamHp = 10;
+          hpHealed = 10;
+          for (const s of this.getActiveSides()) {
+            this.players[s].gold += 20;
+            this.players[s].pactBonusRounds = 2;
+          }
+          rewardsNote = 'Khế Ước Bất Diệt: Sống sót ở 10 HP (+20G, +25% ST)!';
+        }
       }
     }
 
-    // Apply HP damage & check Khế Ước Bất Diệt (aug_d_pact)
-    for (const [side, dmg] of [[0, dmgToP0], [1, dmgToP1]] as [Side, number][]) {
-      if (dmg <= 0) continue;
-      const p = this.players[side];
-      p.hp = Math.max(0, p.hp - dmg);
-      if (p.hp <= SUDDEN_DEATH_HP) p.stats.droppedBelow25 = true;
-      if (p.hp <= 0 && p.augments.includes('aug_d_pact') && !p.pactUsed) {
-        p.pactUsed = true;
-        p.hp = 1;
-        p.gold += 18;
-        p.pactBonusRounds = 2;
-        this.addChat('Hệ Thống', 'system', `${p.name} kích hoạt Khế Ước Bất Diệt — sống sót ở 1 HP!`);
-      }
-    }
-
-    // Update max streak & decrement pact bonus
-    for (const p of this.players) {
+    for (const s of this.getActiveSides()) {
+      const p = this.players[s];
       if (p.streak > p.stats.maxStreak) p.stats.maxStreak = p.streak;
       if (p.pactBonusRounds > 0) p.pactBonusRounds--;
     }
 
     this.lastRoundSummary = {
-      round: this.round,
+      level: this.level,
       winnerSide: res.winnerSide,
-      damageDealt: [dmgToP0, dmgToP1],
-      isPve: this.isPveRound(),
-      pveCleared,
+      damageTaken,
+      hpHealed,
+      isBoss: bossLevel,
       rewardsNote,
     };
 
-    // Check game over
-    if (this.players[0].hp <= 0 || this.players[1].hp <= 0) {
+    if (this.teamHp <= 0) {
       this.finishMatch();
       return;
     }
 
-    // Economy payout for next round
-    const nextRound = this.round + 1;
-    for (const side of [0, 1] as Side[]) {
-      const p = this.players[side];
-      const inc = baseRoundIncome(nextRound) + this.getInterest(side) + streakBonus(Math.abs(p.streak));
-      p.gold += inc;
-      this.addXp(side, AUTO_ROUND_XP);
+    // Payout economy for next level
+    const nextLevel = this.level + 1;
+    for (const s of this.getActiveSides()) {
+      const p = this.players[s];
+      p.gold += baseRoundIncome(nextLevel) + this.getInterest(s) + streakBonus(Math.abs(p.streak));
+      this.addXp(s, AUTO_ROUND_XP);
     }
 
     this.phase = 'round_result';
@@ -1037,8 +1098,9 @@ export class GameSession {
 
   public advanceAfterRoundResult(): void {
     if (this.phase !== 'round_result') return;
-    this.round++;
-    if (this.isAugmentRound(this.round)) {
+    this.level++;
+    this.generateCurrentWave();
+    if (this.isAugmentLevel(this.level)) {
       this.enterAugmentPhase();
     } else {
       this.enterPrepPhase();
@@ -1047,98 +1109,82 @@ export class GameSession {
 
   private finishMatch(): void {
     this.phase = 'game_over';
-    const p0 = this.players[0];
-    const p1 = this.players[1];
-    this.winnerSide = p0.hp >= p1.hp ? 0 : 1;
-
-    // Award achievements
     let mvp: MatchSummary['mvp'] = null;
-    for (const p of this.players) {
+
+    for (const s of this.getActiveSides()) {
+      const p = this.players[s];
       const achs: string[] = [];
       if (p.stats.evolutions3Star > 0) achs.push('ach_first_3star');
-      if (p.stats.perfectParries >= 2) achs.push('ach_parry_master');
-      if (this.winnerSide === p.side && p.stats.droppedBelow25) achs.push('ach_comeback');
-      if (p.stats.maxStreak >= 4) achs.push('ach_win_streak');
-      if (p.stats.pveBossSlain) achs.push('ach_boss_slayer');
+      if (p.stats.used2Colossi) achs.push('ach_colossus_king');
+      if (this.level >= 20) achs.push('ach_endless_20');
+      if (p.stats.survivedLowHpLevels >= 3) achs.push('ach_comeback');
+      if (p.stats.maxStreak >= 6) achs.push('ach_win_streak');
+      if (this.bossesSlain >= 3) achs.push('ach_boss_slayer');
       if (p.stats.hitTrait6) achs.push('ach_trait_6');
       p.stats.achievements = achs;
 
       for (const u of Object.values(p.stats.unitDamageTotals)) {
         const total = u.physical + u.magic + u.trueDmg;
         if (!mvp || total > mvp.totalDamage) {
-          mvp = { side: p.side, defId: u.defId, star: u.star, totalDamage: total, kills: u.kills };
+          mvp = { side: s, defId: u.defId, star: u.star, totalDamage: total, kills: u.kills };
         }
       }
     }
 
+    const toSum = (p: InternalPlayer) => ({
+      active: p.active,
+      name: p.name,
+      avatarId: p.avatarId,
+      totalDamage: p.stats.totalDamageDealt,
+      finalTraits: countBoardTraits(this.getBoardUnits(p.side), p.emblemTrait),
+      finalBoard: this.getBoardUnits(p.side),
+      augments: [...p.augments],
+      stats: { ...p.stats },
+    });
+
     this.matchSummary = {
-      winnerSide: this.winnerSide,
-      totalRounds: this.round,
+      mode: this.mode,
+      reachedLevel: this.level,
+      bossesSlain: this.bossesSlain,
       durationSec: Math.round((Date.now() - this.startedAt) / 1000),
       arenaModifier: this.arenaModifier,
       mvp,
-      players: [
-        {
-          name: p0.name,
-          avatarId: p0.avatarId,
-          hp: p0.hp,
-          finalTraits: countBoardTraits(this.getBoardUnits(0), p0.emblemTrait),
-          finalBoard: this.getBoardUnits(0),
-          augments: [...p0.augments],
-          stats: { ...p0.stats },
-        },
-        {
-          name: p1.name,
-          avatarId: p1.avatarId,
-          hp: p1.hp,
-          finalTraits: countBoardTraits(this.getBoardUnits(1), p1.emblemTrait),
-          finalBoard: this.getBoardUnits(1),
-          augments: [...p1.augments],
-          stats: { ...p1.stats },
-        },
-      ],
+      players: [toSum(this.players[0]), toSum(this.players[1])],
     };
-  }
-
-  public isSuddenDeath(): boolean {
-    return this.phase !== 'lobby' && (this.players[0].hp <= SUDDEN_DEATH_HP || this.players[1].hp <= SUDDEN_DEATH_HP);
   }
 
   public getPublicState(mySide: Side): RoomStateSnapshot {
     const toPub = (p: InternalPlayer): PlayerPublicState => {
       const board = p.units.filter((u) => u.location === 'board');
       const bench = p.units.filter((u) => u.location === 'bench');
-      const revealShop = p.side === mySide;
+      const isMe = p.side === mySide;
       return {
         side: p.side,
+        active: p.active,
         name: p.name,
         avatarId: p.avatarId,
-        isBot: p.isBot,
-        botDifficulty: p.botDifficulty,
         connected: p.connected,
-        hp: p.hp,
-        maxHp: p.maxHp,
+        hp: this.teamHp,
+        maxHp: this.teamMaxHp,
         gold: p.gold,
         interest: this.getInterest(p.side),
         streak: p.streak,
         level: p.level,
         xp: p.xp,
         xpReq: LEVEL_XP_REQ[p.level] ?? 0,
-        maxBoardUnits: this.getMaxBoardUnits(p.side),
-        boardUnits: board.length,
+        usedBoardSlots: this.getUsedBoardSlots(p.side),
+        maxBoardSlots: this.getMaxBoardSlots(p.side),
         ready: p.ready,
         shopLocked: p.shopLocked,
         freeRolls: p.freeRolls,
         augments: [...p.augments],
         emblemTrait: p.emblemTrait,
-        spells: { ...p.spells },
-        spirit: Math.round(p.spirit),
         board,
-        bench,
+        bench: isMe ? bench : [],
         items: [...p.items],
         removers: p.removers,
-        shop: revealShop ? p.shop.map((s) => ({ ...s })) : [],
-        augmentChoices: revealShop && p.augmentChoices ? [...p.augmentChoices] : null,
+        shop: isMe ? p.shop.map((s) => ({ ...s })) : [],
+        augmentChoices: isMe && p.augmentChoices ? [...p.augmentChoices] : null,
         augmentRerollUsed: p.augmentRerollUsed,
         pactUsed: p.pactUsed,
         pactBonusRounds: p.pactBonusRounds,
@@ -1147,21 +1193,34 @@ export class GameSession {
       };
     };
 
+    const previewWave: PreviewEnemyUnit[] = (this.nextEnemyWave?.units ?? []).map((u) => ({
+      uid: u.uid,
+      defId: u.defId,
+      star: u.star,
+      col: u.col,
+      row: u.row,
+      isBoss: u.isBoss,
+      items: u.items,
+    }));
+
     return {
       roomId: this.roomId,
       mode: this.mode,
       phase: this.phase,
-      round: this.round,
-      isPveRound: this.isPveRound(),
-      isSuddenDeath: this.isSuddenDeath(),
+      level: this.level,
+      teamHp: this.teamHp,
+      teamMaxHp: this.teamMaxHp,
+      isBossLevel: Boolean(this.nextEnemyWave?.isBoss),
+      bossTitle: this.nextEnemyWave?.isBoss ? this.nextEnemyWave.title : null,
+      bossesSlain: this.bossesSlain,
       arenaModifier: this.arenaModifier,
+      elementalHexes: this.elementalHexes.map((h) => ({ ...h })),
+      nextEnemyWave: previewWave,
       phaseEndsAt: this.phaseEndsAt,
       phaseDurationSec: this.phaseDurationSec,
       players: [toPub(this.players[0]), toPub(this.players[1])],
-      winnerSide: this.winnerSide,
       lastRoundSummary: this.lastRoundSummary,
       matchSummary: this.matchSummary,
-      chat: this.chat.slice(-MAX_CHAT_HISTORY),
       poolRemaining: this.getPoolRemaining(),
       mySide,
     };

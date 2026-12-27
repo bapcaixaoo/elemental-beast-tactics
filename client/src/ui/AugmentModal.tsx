@@ -2,6 +2,7 @@ import { AUGMENT_DEFS } from '@ebt/shared';
 import { useGameStore } from '../store/gameStore';
 import { NetClient } from '../net/NetClient';
 import { AudioManager } from '../audio/AudioManager';
+import { EmoteIcon } from './EmoteIcon';
 
 export function AugmentModal() {
   const st = useGameStore((s) => s.roomState);
@@ -11,10 +12,11 @@ export function AugmentModal() {
   if (!me.augmentChoices || me.augmentChoices.length === 0) {
     return (
       <div className="ebt-modal-backdrop" style={{ background: 'rgba(2,6,23,0.45)' }}>
-        <div className="panel" style={{ padding: 20, textAlign: 'center' }}>
-          <div style={{ fontSize: 15, fontWeight: 700, color: '#38bdf8' }}>
-            ✅ Đã chọn Cổ Vật — đang chờ đối thủ...
-          </div>
+        <div className="panel" style={{ padding: 20, textAlign: 'center', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <EmoteIcon name="emote_dots3" size={20} />
+          <span style={{ fontSize: 14, fontWeight: 700, color: '#38bdf8' }}>
+            Đã chọn Cổ Vật — đang chờ đồng đội...
+          </span>
         </div>
       </div>
     );
@@ -22,10 +24,13 @@ export function AugmentModal() {
 
   return (
     <div className="ebt-modal-backdrop">
-      <div className="panel" style={{ width: 780, maxWidth: '94vw', padding: 22, textAlign: 'center' }}>
-        <h2 style={{ margin: '0 0 4px', color: '#facc15' }}>✨ CHỌN 1 CỔ VẬT THUẦN THÚ (ROUND {st.round})</h2>
-        <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 16 }}>
-          Định hình chiến thuật riêng cho trận đấu này!
+      <div className="panel" style={{ width: 760, maxWidth: '94vw', padding: 22, textAlign: 'center' }}>
+        <h2 style={{ margin: '0 0 4px', color: '#facc15', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+          <EmoteIcon name="emote_stars" size={24} />
+          CHỌN 1 CỔ VẬT (LEVEL {st.level})
+        </h2>
+        <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 14 }}>
+          Định hình sức mạnh đội hình vô hạn!
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
@@ -38,7 +43,6 @@ export function AugmentModal() {
                 className="btn"
                 style={{
                   padding: 16,
-                  textAlign: 'center',
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: 'center',
@@ -51,10 +55,10 @@ export function AugmentModal() {
                   NetClient.send({ type: 'pick_augment', augmentId: aid });
                 }}
               >
-                <span style={{ fontSize: 10, fontWeight: 800, color: def.color, letterSpacing: 1.5 }}>{tierLabel}</span>
-                <span style={{ fontSize: 38 }}>{def.icon}</span>
-                <span style={{ fontSize: 15, fontWeight: 800, color: '#f8fafc' }}>{def.name}</span>
-                <span style={{ fontSize: 12, color: '#cbd5e1', fontWeight: 400, lineHeight: 1.4 }}>{def.desc}</span>
+                <span style={{ fontSize: 10, fontWeight: 900, color: def.color, letterSpacing: 1.4 }}>{tierLabel}</span>
+                <EmoteIcon name={def.emote} size={36} />
+                <span style={{ fontSize: 14.5, fontWeight: 800, color: '#f8fafc' }}>{def.name}</span>
+                <span style={{ fontSize: 11.5, color: '#cbd5e1', fontWeight: 400, lineHeight: 1.4 }}>{def.desc}</span>
               </button>
             );
           })}
@@ -69,7 +73,7 @@ export function AugmentModal() {
             NetClient.send({ type: 'reroll_augment' });
           }}
         >
-          🎲 {me.augmentRerollUsed ? 'Đã dùng lượt đổi' : 'Đổi lại Cổ Vật (1 lần)'}
+          {me.augmentRerollUsed ? 'Đã dùng lượt đổi' : 'Đổi lại Cổ Vật (1 lần)'}
         </button>
       </div>
     </div>

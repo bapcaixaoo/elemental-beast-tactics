@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { getModelFacingOffsetY } from '@ebt/shared';
 
 interface CacheEntry {
   url: string;
@@ -15,6 +16,8 @@ export interface SpawnedModel {
   mixer: THREE.AnimationMixer | null;
   clips: THREE.AnimationClip[];
   actions: Map<string, THREE.AnimationAction>;
+  materials: THREE.MeshStandardMaterial[];
+  baseEmissive: number[];
   url: string;
   hasSkeleton: boolean;
 }
@@ -29,13 +32,16 @@ class AssetManagerClass {
 
   constructor() {
     this.loader = new GLTFLoader();
-    // Mandatory MeshoptDecoder for compressed animal GLBs (Meshopt + WebP)
     this.loader.setMeshoptDecoder(MeshoptDecoder);
   }
 
   public async preload(urls: string[]): Promise<void> {
     const uniq = Array.from(new Set(urls)).slice(0, 18);
     await Promise.allSettled(uniq.map((u) => this.loadRaw(u)));
+  }
+
+  public isLoaded(url: string): boolean {
+    return this.cache.has(url);
   }
 
   private async loadRaw(url: string): Promise<GLTF> {
@@ -94,13 +100,8 @@ class AssetManagerClass {
         const std = m as THREE.MeshStandardMaterial;
         if (std.map) std.map.colorSpace = THREE.SRGBColorSpace;
         if (std.emissiveMap) std.emissiveMap.colorSpace = THREE.SRGBColorSpace;
-        // Clamp extreme metallic PBR without envMap so models never turn pitch-black on iGPU
-        if (typeof std.metalness === 'number' && std.metalness > 0.8) {
-          std.metalness = 0.25;
-        }
-        if (typeof std.roughness === 'number' && std.roughness < 0.15) {
-          std.roughness = 0.55;
-        }
+        if (typeof std.metalness === 'number' && std.metalness > 0.8) std.metalness = 0.25;
+        if (typeof std.roughness === 'number' && std.roughness < 0.15) std.roughness = 0.55;
       }
     });
   }
@@ -136,7 +137,11 @@ class AssetManagerClass {
     });
   }
 
-  public async spawnBeast(url: string, targetHeight: number, faceRight: boolean): Promise<SpawnedModel> {
+  /**
+   * Spawns a beast normalized so its forward face always points toward local +Z.
+   * World facing is controlled strictly via root.rotation.y.
+   */
+  public async spawnBeast(url: string, targetHeight: number): Promise<SpawnedModel> {
     const gltf = await this.loadRaw(url);
     const entry = this.cache.get(url);
     if (entry) {
@@ -146,6 +151,9 @@ class AssetManagerClass {
 
     const cloned = skeletonClone(gltf.scene) as THREE.Group;
     let hasSkeleton = false;
+    const materials: THREE.MeshStandardMaterial[] = [];
+    const baseEmissive: number[] = [];
+
     cloned.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) hasSkeleton = true;
@@ -153,12 +161,24 @@ class AssetManagerClass {
         mesh.frustumCulled = false;
         mesh.castShadow = false;
         mesh.receiveShadow = false;
+        // Clone material only if needed? Keep shared for memory unless hit-flashing via safe single color check
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) {
+          const std = m as THREE.MeshStandardMaterial;
+          if (std && std.emissive && !materials.includes(std)) {
+            materials.push(std);
+            baseEmissive.push(std.emissive.getHex());
+          }
+        }
       }
     });
 
-    // Normalize bounding box height & ground feet exactly at y = 0
-    const wrapper = new THREE.Group();
-    wrapper.add(cloned);
+    const root = new THREE.Group();
+    const facingPivot = new THREE.Group();
+    facingPivot.rotation.y = getModelFacingOffsetY(url);
+    facingPivot.add(cloned);
+    root.add(facingPivot);
+
     cloned.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(cloned);
     const size = new THREE.Vector3();
@@ -170,7 +190,7 @@ class AssetManagerClass {
     const scale = targetHeight / maxDim;
     cloned.scale.setScalar(scale);
     cloned.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
-    cloned.rotation.y = faceRight ? Math.PI / 2 : -Math.PI / 2;
+    cloned.rotation.y = 0;
 
     let mixer: THREE.AnimationMixer | null = null;
     const actions = new Map<string, THREE.AnimationAction>();
@@ -179,14 +199,13 @@ class AssetManagerClass {
       for (const clip of gltf.animations) {
         actions.set(clip.name.toLowerCase(), mixer.clipAction(clip));
       }
-      // Play idle/first clip by default
       const idle =
         Array.from(actions.entries()).find(([k]) => k.includes('idle') || k.includes('stand'))?.[1] ??
         Array.from(actions.values())[0];
       idle?.play();
     }
 
-    return { root: wrapper, mixer, clips: gltf.animations ?? [], actions, url, hasSkeleton };
+    return { root, mixer, clips: gltf.animations ?? [], actions, materials, baseEmissive, url, hasSkeleton };
   }
 
   public releaseBeast(model: SpawnedModel | null | undefined): void {

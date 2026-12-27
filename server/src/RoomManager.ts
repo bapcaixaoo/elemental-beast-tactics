@@ -1,23 +1,20 @@
 import crypto from 'node:crypto';
 import type { WebSocket } from 'ws';
 import {
+  AVATAR_DEFS,
   EMPTY_ROOM_GC_MS,
   FINISHED_ROOM_GC_MS,
   MAX_ROOMS,
   RECONNECT_GRACE_MS,
   STALE_ROOM_GC_MS,
-  TICK_DT,
   TICK_MS,
-  type BotDifficulty,
+  GameSession,
   type ClientMsg,
   type CombatEvent,
   type CombatFrameSnapshot,
+  type GameMode,
   type ServerMsg,
   type Side,
-  BotAI,
-  GameSession,
-  SPELL_DEFS,
-  AVATAR_DEFS,
 } from '@ebt/shared';
 
 interface ClientSlot {
@@ -30,7 +27,6 @@ export class GameRoom {
   public readonly roomId: string;
   public readonly session: GameSession;
   public readonly clients: [ClientSlot | null, ClientSlot | null] = [null, null];
-  public readonly bots: [BotAI | null, BotAI | null] = [null, null];
   public createdAt = Date.now();
   public lastActivityAt = Date.now();
   public finishedAt: number | null = null;
@@ -40,19 +36,9 @@ export class GameRoom {
   private phaseTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
 
-  constructor(roomId: string, mode: 'pvp' | 'solo', botDifficulty: BotDifficulty = 'tactical') {
+  constructor(roomId: string, mode: GameMode) {
     this.roomId = roomId;
     this.session = new GameSession(roomId, mode, Math.floor(Math.random() * 0x7fffffff));
-    if (mode === 'solo') {
-      this.bots[1] = new BotAI(botDifficulty);
-      this.session.players[1].botDifficulty = botDifficulty;
-      this.session.players[1].name =
-        botDifficulty === 'novice'
-          ? 'Bot Tân Thủ'
-          : botDifficulty === 'master'
-            ? 'Bot Cao Thủ'
-            : 'Bot Chiến Thuật';
-    }
   }
 
   public isDisposed(): boolean {
@@ -82,8 +68,10 @@ export class GameRoom {
   }
 
   public broadcastEvent(event: CombatEvent): void {
+    const raw = JSON.stringify({ type: 'event', event } satisfies ServerMsg);
     for (const s of [0, 1] as Side[]) {
-      this.sendTo(s, { type: 'event', event });
+      const ws = this.clients[s]?.ws;
+      if (ws && ws.readyState === 1) ws.send(raw);
     }
   }
 
@@ -100,6 +88,7 @@ export class GameRoom {
     const token = existing?.sessionToken ?? crypto.randomBytes(12).toString('hex');
     this.clients[side] = { ws, sessionToken: token, disconnectedAt: null };
     this.session.players[side].connected = true;
+    this.session.players[side].active = side === 0 || this.session.mode === 'coop';
     this.emptySince = null;
     this.lastActivityAt = Date.now();
 
@@ -111,12 +100,6 @@ export class GameRoom {
       if (this.session.players[oppSide].avatarId !== avatarId) {
         this.session.players[side].avatarId = avatarId;
       }
-    }
-
-    // Ensure opponent bot uses a different avatar in solo mode
-    if (this.session.mode === 'solo' && this.session.players[1].avatarId === this.session.players[0].avatarId) {
-      const alt = AVATAR_DEFS.find((a) => a.id !== this.session.players[0].avatarId);
-      if (alt) this.session.players[1].avatarId = alt.id;
     }
 
     this.sendTo(side, { type: 'welcome', roomId: this.roomId, sessionToken: token, mySide: side });
@@ -168,8 +151,7 @@ export class GameRoom {
   private onPhaseTimeout(): void {
     if (this.disposed) return;
     if (this.session.phase === 'augment') {
-      // Auto-pick middle choice
-      for (const s of [0, 1] as Side[]) {
+      for (const s of this.session.getActiveSides()) {
         const ch = this.session.players[s].augmentChoices;
         if (ch && ch.length > 0) this.session.pickAugment(s, ch[Math.min(1, ch.length - 1)]);
       }
@@ -205,23 +187,8 @@ export class GameRoom {
       return;
     }
 
-    // Bot actions for augment / prep
-    for (const s of [0, 1] as Side[]) {
-      const bot = this.bots[s];
-      if (!bot) continue;
-      if (phase === 'augment') {
-        bot.pickAugment(this.session, s);
-      } else if (phase === 'prep') {
-        bot.runPrepPhase(this.session, s);
-      }
-    }
-
-    // If bot picked last augment and transitioned immediately to prep, schedule prep!
-    if (this.session.phase !== phase) {
-      this.afterPhaseTransition();
-      return;
-    }
-
+    // Drain any deferred board+bench merge events emitted upon entering prep
+    for (const ev of this.session.drainEvents()) this.broadcastEvent(ev);
     this.schedulePhaseDeadline();
     this.broadcastState();
   }
@@ -232,9 +199,6 @@ export class GameRoom {
       if (this.disposed || this.session.phase !== 'combat') {
         this.stopCombatLoop();
         return;
-      }
-      for (const s of [0, 1] as Side[]) {
-        this.bots[s]?.updateCombat(this.session, s, TICK_DT);
       }
       const frame = this.session.stepCombat();
       if (frame) this.broadcastCombat(frame);
@@ -266,12 +230,11 @@ export class GameRoom {
         }
         if (msg.avatarId && AVATAR_DEFS.some((a) => a.id === msg.avatarId)) {
           const opp: Side = side === 0 ? 1 : 0;
-          if (s.players[opp].avatarId !== msg.avatarId) {
-            s.players[side].avatarId = msg.avatarId;
-          } else {
-            this.sendTo(side, { type: 'error', message: 'Thú đại diện đã được đối thủ chọn!' });
+          if (s.mode === 'coop' && s.players[opp].connected && s.players[opp].avatarId === msg.avatarId) {
+            this.sendTo(side, { type: 'error', message: 'Thú đại diện đã được đồng đội chọn!' });
             return;
           }
+          s.players[side].avatarId = msg.avatarId;
         }
         this.broadcastState();
         break;
@@ -279,20 +242,7 @@ export class GameRoom {
       case 'start_solo': {
         if (s.phase !== 'lobby') return;
         s.mode = 'solo';
-        this.bots[1] = new BotAI(msg.botDifficulty);
-        s.players[1].isBot = true;
-        s.players[1].botDifficulty = msg.botDifficulty;
-        s.players[1].connected = true;
-        s.players[1].name =
-          msg.botDifficulty === 'novice'
-            ? 'Bot Tân Thủ'
-            : msg.botDifficulty === 'master'
-              ? 'Bot Cao Thủ'
-              : 'Bot Chiến Thuật';
-        if (s.players[1].avatarId === s.players[0].avatarId) {
-          const alt = AVATAR_DEFS.find((a) => a.id !== s.players[0].avatarId);
-          if (alt) s.players[1].avatarId = alt.id;
-        }
+        s.players[1].active = false;
         s.startMatch();
         this.afterPhaseTransition();
         break;
@@ -300,7 +250,11 @@ export class GameRoom {
       case 'toggle_ready': {
         if (s.phase === 'lobby') {
           s.toggleReady(side);
-          if (s.mode === 'solo' || (s.players[0].ready && s.players[1].ready)) {
+          const allReady = s.getActiveSides().every((ps) => {
+            if (s.mode === 'coop' && ps === 1 && !this.clients[1]?.ws) return false;
+            return s.players[ps].ready;
+          });
+          if (allReady) {
             s.startMatch();
             this.afterPhaseTransition();
           } else {
@@ -308,11 +262,8 @@ export class GameRoom {
           }
         } else if (s.phase === 'prep') {
           s.toggleReady(side);
-          if ((s.phase as string) === 'combat') {
-            this.afterPhaseTransition();
-          } else {
-            this.broadcastState();
-          }
+          if ((s.phase as string) === 'combat') this.afterPhaseTransition();
+          else this.broadcastState();
         }
         break;
       }
@@ -348,8 +299,11 @@ export class GameRoom {
       }
       case 'sell_unit': {
         const res = s.sellUnit(side, msg.uid);
-        if (!res.ok) this.sendTo(side, { type: 'error', message: 'Không thể bán linh thú.' });
-        else this.broadcastState();
+        if (!res.ok) this.sendTo(side, { type: 'error', message: res.reason ?? 'Không thể bán linh thú.' });
+        else {
+          for (const ev of s.drainEvents()) this.broadcastEvent(ev);
+          this.broadcastState();
+        }
         break;
       }
       case 'equip_item': {
@@ -375,31 +329,18 @@ export class GameRoom {
         if (s.rerollAugment(side)) this.broadcastState();
         break;
       }
-      case 'set_spell': {
-        if (s.setSpell(side, msg.slot, msg.spellId)) this.broadcastState();
-        break;
-      }
-      case 'cast_spell': {
-        if (s.phase !== 'combat' || !s.combatSim) return;
-        const sim = s.isPveRound() && side === 1 && s.pveSimP2 ? s.pveSimP2 : s.combatSim;
-        const castSide: Side = s.isPveRound() && side === 1 ? 0 : side;
-        if (!sim.castSpell(castSide, msg.slot, msg.x, msg.z, msg.targetUid)) {
-          const sp = SPELL_DEFS[s.players[side].spells[msg.slot]];
-          this.sendTo(side, { type: 'error', message: `Chưa sẵn sàng ${sp.name}!` });
+      case 'send_gold': {
+        const res = s.sendGold(side, msg.amount);
+        if (!res.ok) this.sendTo(side, { type: 'error', message: res.reason ?? 'Không thể chuyển vàng.' });
+        else {
+          for (const ev of s.drainEvents()) this.broadcastEvent(ev);
+          this.broadcastState();
         }
         break;
       }
       case 'send_emote': {
         s.players[side].lastEmote = { id: msg.emoteId.slice(0, 40), at: Date.now() };
         this.broadcastState();
-        break;
-      }
-      case 'send_chat': {
-        const clean = msg.text.trim();
-        if (clean.length > 0) {
-          s.addChat(s.players[side].name, side, clean);
-          this.broadcastState();
-        }
         break;
       }
       case 'rematch': {
@@ -460,12 +401,13 @@ export class RoomManager {
     return `R${Date.now().toString(36).toUpperCase().slice(-5)}`;
   }
 
-  public createRoom(mode: 'pvp' | 'solo', botDifficulty: BotDifficulty = 'tactical', preferredId?: string): GameRoom | null {
+  public createRoom(mode: GameMode, preferredId?: string): GameRoom | null {
     if (this.rooms.size >= this.maxRooms) return null;
-    const roomId = preferredId && /^[A-Z0-9]{4,10}$/.test(preferredId) && !this.rooms.has(preferredId)
-      ? preferredId
-      : this.generateRoomId();
-    const room = new GameRoom(roomId, mode, botDifficulty);
+    const roomId =
+      preferredId && /^[A-Z0-9]{4,10}$/.test(preferredId) && !this.rooms.has(preferredId)
+        ? preferredId
+        : this.generateRoomId();
+    const room = new GameRoom(roomId, mode);
     this.rooms.set(roomId, room);
     this.ensureGcRunning();
     return room;
@@ -491,15 +433,12 @@ export class RoomManager {
       const finishedExpired = room.finishedAt !== null && now - room.finishedAt >= FINISHED_ROOM_GC_MS;
       const staleExpired = now - room.lastActivityAt >= STALE_ROOM_GC_MS;
 
-      // Reconnect grace check (if one player drops mid-game > 45s in PvP)
-      if (room.session.mode === 'pvp' && room.session.phase !== 'lobby' && room.session.phase !== 'game_over') {
+      // In Co-op, if a player disconnects > 45s gracefully mark them disconnected (partner keeps playing!)
+      if (room.session.mode === 'coop' && room.session.phase !== 'lobby' && room.session.phase !== 'game_over') {
         for (const s of [0, 1] as Side[]) {
           const slot = room.clients[s];
           if (slot && slot.disconnectedAt !== null && now - slot.disconnectedAt >= RECONNECT_GRACE_MS) {
-            room.session.players[s].hp = 0;
-            room.session.resolveCombatEnd();
-            room.finishedAt = now;
-            room.broadcastState();
+            room.session.players[s].connected = false;
           }
         }
       }

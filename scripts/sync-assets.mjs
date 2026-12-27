@@ -203,15 +203,13 @@ const KENNEY_PACKS = [
 
 const KENNEY_SKYBOXES = ['skybox-day.png', 'skybox-morning.png', 'skybox-night.png'];
 
-const KENNEY_EMOTES = [
-  'emote_faceHappy.png',
-  'emote_laugh.png',
-  'emote_faceAngry.png',
-  'emote_faceSad.png',
-  'emote_exclamation.png',
-  'emote_heart.png',
-  'emote_star.png',
-  'emote_swirl.png',
+const KENNEY_EMOTES_STYLE2 = [
+  'emote__.png', 'emote_alert.png', 'emote_anger.png', 'emote_bars.png', 'emote_cash.png',
+  'emote_circle.png', 'emote_cloud.png', 'emote_cross.png', 'emote_dots1.png', 'emote_dots2.png',
+  'emote_dots3.png', 'emote_drop.png', 'emote_drops.png', 'emote_exclamation.png', 'emote_exclamations.png',
+  'emote_faceAngry.png', 'emote_faceHappy.png', 'emote_faceSad.png', 'emote_heart.png', 'emote_heartBroken.png',
+  'emote_hearts.png', 'emote_idea.png', 'emote_laugh.png', 'emote_music.png', 'emote_question.png',
+  'emote_sleep.png', 'emote_sleeps.png', 'emote_star.png', 'emote_stars.png', 'emote_swirl.png',
 ];
 
 const KENNEY_UI_AUDIO = [
@@ -598,10 +596,10 @@ function syncKenney() {
       }
     }
   }
-  // Emotes
-  for (const em of KENNEY_EMOTES) {
-    const src = path.join(SHARED_ASSETS, 'kenney_raw/kenney_emotes-pack/PNG/Vector/Style 1', em);
-    const dst = path.join(PUBLIC_ASSETS, 'emotes', em);
+  // Emotes (30 Vector Style 2 PNGs)
+  for (const em of KENNEY_EMOTES_STYLE2) {
+    const src = path.join(SHARED_ASSETS, 'kenney_raw/kenney_emotes-pack/PNG/Vector/Style 2', em);
+    const dst = path.join(PUBLIC_ASSETS, 'ui/emotes', em);
     if (!fs.existsSync(src)) throw new Error(`Missing emote: ${src}`);
     ensureDir(path.dirname(dst));
     fs.copyFileSync(src, dst);

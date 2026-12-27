@@ -1,213 +1,76 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ALL_TRAITS,
   BEAST_DEFS,
   BUY_XP_COST,
+  MAX_LEVEL,
   ROLL_COST,
   SELL_VALUES,
   SHOP_ODDS,
-  SPELLS_BY_SLOT,
-  SPELL_DEFS,
-  STARTER_COMPS,
   TIER_COLORS,
   countBoardTraits,
-  type SpellSlot,
 } from '@ebt/shared';
 import { useGameStore } from '../store/gameStore';
 import { NetClient } from '../net/NetClient';
 import { AudioManager } from '../audio/AudioManager';
+import { PortraitCache } from '../engine/PortraitCache';
+import { EmoteIcon } from './EmoteIcon';
+import { TraitIcon } from './TraitIcon';
 
+/**
+ * Bottom Dock (NO Spirit, NO Q/W/E Spells!):
+ * - Fully UNLOCKED during BOTH Prep AND Combat!
+ * - Each of 5 Shop Cards displays: 1) Real 3D Beast Portrait, 2) Full Vietnamese Name,
+ *   3) Gold Cost (+ 2 SLOT badge if giant), 4) Origin & Element icons + smart merge badges.
+ */
 export function BottomDock() {
   const st = useGameStore((s) => s.roomState);
-  const combatSpirit = useGameStore((s) => s.combatSpirit);
-  const combatCooldowns = useGameStore((s) => s.combatCooldowns);
-  const activeSpellSlot = useGameStore((s) => s.activeSpellSlot);
-  const setActiveSpellSlot = useGameStore((s) => s.setActiveSpellSlot);
   const selectedUnitUid = useGameStore((s) => s.selectedUnitUid);
   const setSelectedUnitUid = useGameStore((s) => s.setSelectedUnitUid);
-  const pinnedCompId = useGameStore((s) => s.pinnedCompId);
-  const [swapSlot, setSwapSlot] = useState<SpellSlot | null>(null);
+  const setHoveredTooltip = useGameStore((s) => s.setHoveredTooltip);
+
+  // Re-render gently as PortraitCache finishes 1 budgeted portrait/frame
+  const [, setPortraitTick] = useState(0);
+  useEffect(() => PortraitCache.subscribe(() => setPortraitTick((n) => n + 1)), []);
 
   if (!st || st.phase === 'lobby') return null;
 
   const me = st.players[st.mySide];
-  const isCombat = st.phase === 'combat';
-  const spirit = isCombat ? combatSpirit : me.spirit;
-  const odds = SHOP_ODDS[me.level] ?? SHOP_ODDS[9];
-  const pinned = STARTER_COMPS.find((c) => c.id === pinnedCompId);
-  const currentTraits = new Set(countBoardTraits(me.board, me.emblemTrait).map((t) => t.id));
-  const selectedUnit = selectedUnitUid ? [...me.board, ...me.bench].find((u) => u.uid === selectedUnitUid) : undefined;
+  const canUseShop = st.phase === 'prep' || st.phase === 'combat';
+  const odds = SHOP_ODDS[me.level] ?? SHOP_ODDS[MAX_LEVEL];
+  const combinedBoard =
+    st.mode === 'coop' ? [...st.players[0].board, ...st.players[1].board] : me.board;
+  const activeTraitIds = new Set(countBoardTraits(combinedBoard, me.emblemTrait).map((t) => t.id));
+  const selectedUnit = selectedUnitUid
+    ? [...me.board, ...me.bench].find((u) => u.uid === selectedUnitUid)
+    : undefined;
+  const canSellSelected =
+    Boolean(selectedUnit) && (st.phase === 'prep' || (st.phase === 'combat' && selectedUnit?.location === 'bench'));
 
   return (
     <div className="ebt-bottom">
-      {/* Left: 3 Active Tamer Spells (Q/W/E) + Spirit Energy */}
-      <div className="panel ebt-spells-panel ebt-interactive">
-        <div className="ebt-spirit-bar">
-          <div className="ebt-spirit-fill" style={{ width: `${Math.min(100, spirit)}%` }} />
-          <div className="ebt-spirit-label">💠 LINH LỰC: {Math.round(spirit)} / 100</div>
-        </div>
-
-        <div className="ebt-spell-row">
-          {(['Q', 'W', 'E'] as SpellSlot[]).map((slot) => {
-            const spId = me.spells[slot];
-            const sp = SPELL_DEFS[spId];
-            const cd = isCombat ? combatCooldowns[slot] : 0;
-            const cost = me.augments.includes('aug_g_spellmaster') ? Math.round(sp.cost * 0.8) : sp.cost;
-            const isActive = activeSpellSlot === slot;
-            const canCast = isCombat && cd <= 0 && spirit >= cost;
-
-            return (
-              <button
-                key={slot}
-                className={`ebt-spell-btn ${isActive ? 'active' : ''}`}
-                style={{ borderColor: isActive ? '#facc15' : canCast ? sp.color : undefined }}
-                title={`${sp.name} (${sp.code})\nTiêu hao: ${cost} Linh Lực | Hồi: ${sp.cooldown}s\n${sp.summary}`}
-                onClick={() => {
-                  if (st.phase === 'prep') {
-                    setSwapSlot(swapSlot === slot ? null : slot);
-                    AudioManager.playSfx('ui_switch');
-                  } else if (isCombat) {
-                    setActiveSpellSlot(isActive ? null : slot);
-                    AudioManager.playSfx('ui_select');
-                  }
-                }}
-              >
-                <span className="ebt-spell-key">{slot}</span>
-                <span style={{ fontSize: 20, lineHeight: 1 }}>{sp.icon}</span>
-                <span style={{ fontSize: 9.5, fontWeight: 700, textAlign: 'center', lineHeight: 1.1 }}>
-                  {sp.code}
-                </span>
-                <span className="ebt-spell-cost">
-                  {cd > 0 ? `${cd.toFixed(1)}s` : `${cost}💠`}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {swapSlot && st.phase === 'prep' && (
-          <div
-            className="panel"
-            style={{
-              position: 'absolute',
-              bottom: 126,
-              left: 0,
-              width: 290,
-              padding: 8,
-              zIndex: 30,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 4,
-            }}
-          >
-            <div style={{ fontSize: 10.5, fontWeight: 800, color: '#facc15' }}>
-              ĐỔI PHÉP NHÓM [{swapSlot}]
-            </div>
-            {SPELLS_BY_SLOT[swapSlot].map((sid) => {
-              const sdef = SPELL_DEFS[sid];
-              return (
-                <button
-                  key={sid}
-                  className={`btn ${me.spells[swapSlot] === sid ? 'btn-primary' : ''}`}
-                  style={{ textAlign: 'left', padding: '5px 8px' }}
-                  onClick={() => {
-                    NetClient.send({ type: 'set_spell', slot: swapSlot, spellId: sid });
-                    setSwapSlot(null);
-                    AudioManager.playSfx('ui_confirm');
-                  }}
-                >
-                  <div>{sdef.icon} <b>{sdef.name}</b> ({sdef.cost}💠)</div>
-                  <div style={{ fontSize: 10, color: '#cbd5e1', fontWeight: 400 }}>{sdef.summary}</div>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Center: 5-Card Shop */}
-      <div className="panel ebt-shop-panel ebt-interactive">
-        {me.shop.map((slot, idx) => {
-          if (!slot.defId) {
-            return <div key={idx} className="ebt-shop-card bought" />;
-          }
-          const def = BEAST_DEFS[slot.defId];
-          const copies = [...me.board, ...me.bench].filter((u) => u.defId === def.id && u.star === 1).length;
-          const isPair = copies >= 2;
-          const isOne = copies === 1;
-          const isPinned = pinned?.coreBeasts.includes(def.id);
-          const addsSynergy = !me.board.some((u) => u.defId === def.id) && (currentTraits.has(def.origin) || currentTraits.has(def.element));
-          const cantAfford = me.gold < def.cost;
-
-          return (
-            <button
-              key={`${def.id}_${idx}`}
-              disabled={slot.bought || st.phase !== 'prep'}
-              className={`ebt-shop-card ${slot.bought ? 'bought' : ''} ${isPair && !slot.bought ? 'merge-pulse' : ''}`}
-              style={{ borderColor: isPair ? '#facc15' : TIER_COLORS[def.cost] }}
-              onClick={() => {
-                if (cantAfford) {
-                  AudioManager.playSfx('sfx_error');
-                  return;
-                }
-                NetClient.send({ type: 'buy_shop', index: idx });
-                AudioManager.playSfx('sfx_buy');
-              }}
-            >
-              {!slot.bought && (isPair || isOne || isPinned || addsSynergy) && (
-                <div className="ebt-badge-row">
-                  {isPair && <span className="ebt-badge">★ LÊN 2★</span>}
-                  {!isPair && isOne && <span className="ebt-badge" style={{ background: '#7dd3fc' }}>+1 CẶP</span>}
-                  {isPinned && <span className="ebt-badge" style={{ background: '#4ade80' }}>GỢI Ý</span>}
-                  {!isPair && addsSynergy && <span className="ebt-badge" style={{ background: '#e2e8f0' }}>+HỆ</span>}
-                </div>
-              )}
-
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: 10, color: '#94a3b8', fontWeight: 700 }}>[{idx + 1}]</span>
-                  <span style={{ fontSize: 12, fontWeight: 800, color: '#facc15' }}>{def.cost}G</span>
-                </div>
-                <div style={{ fontSize: 12, fontWeight: 800, color: TIER_COLORS[def.cost], marginTop: 2, lineHeight: 1.15 }}>
-                  {def.name}
-                </div>
-              </div>
-
-              <div style={{ fontSize: 10, color: '#cbd5e1', display: 'flex', flexDirection: 'column', gap: 1 }}>
-                <span>{ALL_TRAITS[def.origin].icon} {ALL_TRAITS[def.origin].name}</span>
-                <span>{ALL_TRAITS[def.element].icon} {ALL_TRAITS[def.element].name}</span>
-              </div>
-              <div style={{ fontSize: 9.5, color: '#94a3b8' }}>
-                {def.hasEvolution ? '🧬 Tiến hóa 3D' : '👑 Đơn hình'}
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Right: Economy / Roll / Level / Sell */}
-      <div className="panel ebt-spells-panel ebt-interactive" style={{ padding: '6px 8px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: 13, fontWeight: 800, color: '#facc15' }}>
-            🪙 {me.gold}G <span style={{ fontSize: 10, color: '#4ade80' }}>(+{me.interest})</span>
+      {/* Left: Compact Economy / XP / Roll / Lock / Sell */}
+      <div className="panel ebt-econ-panel ebt-interactive">
+        <div className="ebt-econ-top">
+          <span className="gold">
+            <EmoteIcon name="emote_cash" size={15} />
+            {me.gold}G <span className="interest">(+{me.interest})</span>
           </span>
-          <span style={{ fontSize: 11, fontWeight: 700, color: '#38bdf8' }}>
-            Lv.{me.level} ({me.xp}/{me.xpReq || 'MAX'})
+          <span className="lv">
+            Lv.{me.level} <span className="xp">{me.xp}/{me.xpReq || 'MAX'}</span>
           </span>
         </div>
 
-        <div style={{ fontSize: 9.5, color: '#94a3b8', display: 'flex', justifyContent: 'space-between' }}>
-          <span style={{ color: TIER_COLORS[1] }}>{odds[0]}%</span>
-          <span style={{ color: TIER_COLORS[2] }}>{odds[1]}%</span>
-          <span style={{ color: TIER_COLORS[3] }}>{odds[2]}%</span>
-          <span style={{ color: TIER_COLORS[4] }}>{odds[3]}%</span>
-          <span style={{ color: TIER_COLORS[5] }}>{odds[4]}%</span>
+        <div className="ebt-odds-row">
+          {odds.map((pct, i) => (
+            <span key={i} style={{ color: TIER_COLORS[i + 1] }}>{pct}%</span>
+          ))}
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+        <div className="ebt-econ-btns">
           <button
             className="btn btn-primary"
-            disabled={st.phase !== 'prep' || me.level >= 9 || me.gold < BUY_XP_COST}
+            disabled={!canUseShop || me.level >= MAX_LEVEL || me.gold < BUY_XP_COST}
             onClick={() => {
               NetClient.send({ type: 'buy_xp' });
               AudioManager.playSfx('sfx_tech');
@@ -217,40 +80,127 @@ export function BottomDock() {
           </button>
           <button
             className="btn btn-gold"
-            disabled={st.phase !== 'prep' || (me.freeRolls <= 0 && me.gold < ROLL_COST)}
+            disabled={!canUseShop || (me.freeRolls <= 0 && me.gold < ROLL_COST)}
             onClick={() => {
               NetClient.send({ type: 'roll_shop' });
               AudioManager.playSfx('sfx_dice');
             }}
           >
-            Roll [D] {me.freeRolls > 0 ? `FREE(${me.freeRolls})` : `${ROLL_COST}G`}
+            Roll [D] {me.freeRolls > 0 ? `(${me.freeRolls})` : `${ROLL_COST}G`}
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: 5 }}>
+        <div className="ebt-econ-btns">
           <button
             className="btn"
-            style={{ flex: 1, fontSize: 10.5 }}
+            style={{ fontSize: 10.5 }}
             onClick={() => NetClient.send({ type: 'toggle_shop_lock' })}
           >
-            {me.shopLocked ? '🔒 Đã Khóa' : '🔓 Khóa'}
+            {me.shopLocked ? 'Đã Khóa' : 'Khóa Shop'}
           </button>
           <button
             className="btn"
-            style={{ flex: 1, fontSize: 10.5, borderColor: selectedUnit ? '#ef4444' : undefined }}
-            disabled={!selectedUnit || st.phase !== 'prep'}
+            style={{ fontSize: 10.5, borderColor: canSellSelected ? '#ef4444' : undefined }}
+            disabled={!canSellSelected}
             onClick={() => {
               if (!selectedUnit) return;
               NetClient.send({ type: 'sell_unit', uid: selectedUnit.uid });
               setSelectedUnitUid(null);
-              AudioManager.playSfx('sfx_gold');
             }}
           >
             {selectedUnit
               ? `Bán +${SELL_VALUES[BEAST_DEFS[selectedUnit.defId].cost][selectedUnit.star]}G`
-              : 'Bán [S]'}
+              : 'Bán [E/X]'}
           </button>
         </div>
+      </div>
+
+      {/* Center: 5 Shop Cards with Real 3D Portraits */}
+      <div className="panel ebt-shop-panel ebt-interactive">
+        {me.shop.map((slot, idx) => {
+          if (!slot.defId) return <div key={idx} className="ebt-shop-card bought" />;
+
+          const def = BEAST_DEFS[slot.defId];
+          const portrait = PortraitCache.requestPortrait(def.id);
+          const allOwned = [...me.board, ...me.bench];
+          const c1 = allOwned.filter((u) => u.defId === def.id && u.star === 1).length;
+          const c2 = allOwned.filter((u) => u.defId === def.id && u.star === 2).length;
+          const will3Star = c1 >= 2 && c2 >= 2;
+          const will2Star = c1 >= 2;
+          const hasOne = c1 === 1;
+          const addsTrait = activeTraitIds.has(def.origin) || activeTraitIds.has(def.element);
+          const cantAfford = me.gold < def.cost;
+          const tierCol = TIER_COLORS[def.cost];
+
+          const tip =
+            `${def.name} (${def.cost}G · ${def.slotCost} Slot)\n` +
+            `${ALL_TRAITS[def.origin].name} · ${ALL_TRAITS[def.element].name} · Tầm ${def.range}\n` +
+            `HP: ${def.hp[0]} / ${def.hp[1]} / ${def.hp[2]}\n` +
+            `ATK: ${def.ad[0]} / ${def.ad[1]} / ${def.ad[2]}\n` +
+            `${def.skillName}: ${def.skillDesc}`;
+
+          return (
+            <button
+              key={`${def.id}_${idx}`}
+              disabled={slot.bought || !canUseShop}
+              className={`ebt-shop-card ${slot.bought ? 'bought' : ''} ${will2Star && !slot.bought ? 'merge-pulse' : ''}`}
+              style={{ borderColor: will3Star ? '#facc15' : will2Star ? '#38bdf8' : tierCol }}
+              onClick={() => {
+                if (cantAfford) {
+                  AudioManager.playSfx('sfx_error');
+                  return;
+                }
+                NetClient.send({ type: 'buy_shop', index: idx });
+                AudioManager.playSfx('sfx_buy');
+              }}
+              onMouseEnter={(e) =>
+                setHoveredTooltip({ text: tip, color: tierCol, x: e.clientX - 40, y: Math.max(60, e.clientY - 190) })
+              }
+              onMouseLeave={() => setHoveredTooltip(null)}
+            >
+              {/* Smart merge / synergy badges */}
+              {!slot.bought && (will3Star || will2Star || hasOne || addsTrait) && (
+                <div className="ebt-badge-row">
+                  {will3Star && <span className="ebt-badge gold">3★!</span>}
+                  {!will3Star && will2Star && <span className="ebt-badge cyan">2★!</span>}
+                  {!will2Star && hasOne && <span className="ebt-badge slate">+1</span>}
+                  {!will2Star && addsTrait && <span className="ebt-badge green">+HỆ</span>}
+                </div>
+              )}
+
+              {/* Portrait thumbnail */}
+              <div className="ebt-shop-portrait" style={{ borderColor: `${tierCol}66` }}>
+                {portrait ? (
+                  <img src={portrait} alt={def.name} draggable={false} />
+                ) : (
+                  <div className="ebt-shop-portrait-fallback" style={{ color: tierCol }}>
+                    <TraitIcon id={def.origin} size={28} />
+                  </div>
+                )}
+                <span className="ebt-shop-key">[{idx + 1}]</span>
+                {def.slotCost === 2 && <span className="ebt-slot2-tag">2 SLOT</span>}
+              </div>
+
+              {/* Card info: Name + Traits + Gold */}
+              <div className="ebt-shop-meta">
+                <div className="ebt-shop-name" style={{ color: tierCol }}>
+                  {def.name}
+                </div>
+                <div className="ebt-shop-footer">
+                  <div className="ebt-shop-traits">
+                    <TraitIcon id={def.origin} size={14} />
+                    <TraitIcon id={def.element} size={14} />
+                    <span className="trait-lbl">{ALL_TRAITS[def.origin].name}</span>
+                  </div>
+                  <div className={`ebt-shop-price ${cantAfford ? 'poor' : ''}`}>
+                    <EmoteIcon name="emote_cash" size={12} />
+                    <span>{def.cost}G</span>
+                  </div>
+                </div>
+              </div>
+            </button>
+          );
+        })}
       </div>
     </div>
   );

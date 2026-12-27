@@ -6,8 +6,10 @@ interface AudioManifest {
   ui: Record<string, string>;
 }
 
-const BGM_PLAYLIST_EARLY = ['bgm_jungle_1', 'bgm_synth_1', 'bgm_synth_2', 'bgm_rock_1'];
-const BGM_PLAYLIST_MID = ['bgm_orchestral_1', 'bgm_rock_2', 'bgm_jungle_2', 'bgm_orchestral_2'];
+const BGM_ERA_1 = ['bgm_jungle_1', 'bgm_synth_1'];
+const BGM_ERA_2 = ['bgm_synth_2', 'bgm_rock_1'];
+const BGM_ERA_3 = ['bgm_orchestral_1', 'bgm_jungle_2'];
+const BGM_ERA_4 = ['bgm_orchestral_2', 'bgm_rock_2'];
 
 class AudioManagerClass {
   private manifest: AudioManifest | null = null;
@@ -36,13 +38,11 @@ class AudioManagerClass {
     if (this.unlocked) return;
     this.unlocked = true;
     try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (AudioCtx && !this.ctx) {
-        this.ctx = new AudioCtx();
-      }
-      if (this.ctx && this.ctx.state === 'suspended') {
-        void this.ctx.resume();
-      }
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx && !this.ctx) this.ctx = new AudioCtx();
+      if (this.ctx && this.ctx.state === 'suspended') void this.ctx.resume();
     } catch {
       // ignore
     }
@@ -50,15 +50,18 @@ class AudioManagerClass {
   }
 
   public applyVolumes(): void {
-    const { bgmMuted, bgmVolume } = useGameStore.getState();
+    const muted = useGameStore.getState().audioMuted;
     if (this.bgmAudio) {
-      this.bgmAudio.muted = bgmMuted;
-      this.bgmAudio.volume = Math.max(0, Math.min(1, bgmVolume));
+      this.bgmAudio.muted = muted;
+      this.bgmAudio.volume = 0.34;
+      if (!muted && this.unlocked && this.bgmAudio.paused) {
+        this.bgmAudio.play().catch(() => {});
+      }
     }
   }
 
-  public playBgmForState(phase: string, round: number, isSuddenDeath: boolean, isPve: boolean): void {
-    if (isSuddenDeath || (isPve && round >= 11)) {
+  public playBgmForState(phase: string, level: number, isBossLevel: boolean, isLowHp: boolean): void {
+    if (isBossLevel || isLowHp) {
       this.playBgm('bgm_boss_loop');
       return;
     }
@@ -67,25 +70,20 @@ class AudioManagerClass {
       return;
     }
     if (phase === 'prep') {
-      if (round <= 5) this.playBgm('bgm_loop_2');
-      else if (round <= 10) this.playBgm('bgm_loop_3');
+      if (level <= 5) this.playBgm('bgm_loop_2');
+      else if (level <= 10) this.playBgm('bgm_loop_3');
       else this.playBgm('bgm_loop_4');
       return;
     }
-    if (isPve) {
-      this.playBgm('bgm_jungle_2');
-      return;
-    }
-    if (round <= 6) {
-      this.playBgm(BGM_PLAYLIST_EARLY[this.playlistIdx % BGM_PLAYLIST_EARLY.length]);
-    } else {
-      this.playBgm(BGM_PLAYLIST_MID[this.playlistIdx % BGM_PLAYLIST_MID.length]);
-    }
+    // Dynamic Endless combat era music
+    const list =
+      level <= 5 ? BGM_ERA_1 : level <= 10 ? BGM_ERA_2 : level <= 15 ? BGM_ERA_3 : BGM_ERA_4;
+    this.playBgm(list[this.playlistIdx % list.length]);
   }
 
   public nextBgm(): void {
     this.playlistIdx++;
-    const all = [...BGM_PLAYLIST_EARLY, ...BGM_PLAYLIST_MID, 'bgm_loop_2', 'bgm_boss_loop'];
+    const all = [...BGM_ERA_1, ...BGM_ERA_2, ...BGM_ERA_3, ...BGM_ERA_4, 'bgm_boss_loop'];
     this.playBgm(all[this.playlistIdx % all.length]);
   }
 
@@ -95,7 +93,7 @@ class AudioManagerClass {
     const url = this.manifest.bgm[key];
     if (!url) return;
 
-    const { bgmMuted, bgmVolume } = useGameStore.getState();
+    const muted = useGameStore.getState().audioMuted;
     if (!this.bgmAudio) {
       this.bgmAudio = new Audio();
       this.bgmAudio.loop = true;
@@ -105,13 +103,10 @@ class AudioManagerClass {
       this.bgmAudio.src = url;
       this.bgmAudio.dataset.key = key;
     }
-    this.bgmAudio.muted = bgmMuted;
-    this.bgmAudio.volume = Math.max(0, Math.min(1, bgmVolume));
-
-    if (this.unlocked && !bgmMuted) {
-      this.bgmAudio.play().catch(() => {
-        // autoplay blocked until next gesture
-      });
+    this.bgmAudio.muted = muted;
+    this.bgmAudio.volume = 0.34;
+    if (this.unlocked && !muted) {
+      this.bgmAudio.play().catch(() => {});
     }
   }
 
@@ -137,11 +132,10 @@ class AudioManagerClass {
   }
 
   public playSfx(key: string, volumeScale = 1): void {
-    const { sfxMuted, sfxVolume } = useGameStore.getState();
-    if (sfxMuted || sfxVolume <= 0 || !this.manifest || !this.ctx) return;
+    if (useGameStore.getState().audioMuted || !this.manifest || !this.ctx) return;
 
     const now = performance.now();
-    if (now - (this.lastPlayedAt.get(key) ?? 0) < 50) return;
+    if (now - (this.lastPlayedAt.get(key) ?? 0) < 55) return;
     if (this.activeVoices >= 12) return;
 
     const url = this.manifest.sfx[key] ?? this.manifest.ui[key];
@@ -149,13 +143,10 @@ class AudioManagerClass {
     this.lastPlayedAt.set(key, now);
 
     const existing = this.buffers.get(key);
-    if (existing) {
-      this.startBuffer(existing, sfxVolume * volumeScale);
-    } else {
+    if (existing) this.startBuffer(existing, 0.52 * volumeScale);
+    else {
       void this.loadBuffer(key, url).then((buf) => {
-        if (buf && this.activeVoices < 12) {
-          this.startBuffer(buf, sfxVolume * volumeScale);
-        }
+        if (buf && this.activeVoices < 12) this.startBuffer(buf, 0.52 * volumeScale);
       });
     }
   }
@@ -165,7 +156,6 @@ class AudioManagerClass {
     try {
       const src = this.ctx.createBufferSource();
       src.buffer = buffer;
-      // Subtle pitch variance 0.94..1.06 for lively feel
       src.playbackRate.value = 0.94 + Math.random() * 0.12;
       const gain = this.ctx.createGain();
       gain.gain.value = Math.max(0, Math.min(1, gainVal));

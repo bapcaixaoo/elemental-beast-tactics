@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ALL_TRAITS, BEAST_DEFS, ITEM_DEFS, combineSigils, isSigil } from '@ebt/shared';
+import { ALL_TRAITS, BEAST_DEFS, ELEMENTAL_HEX_DEFS, ITEM_DEFS, combineSigils, isSigil } from '@ebt/shared';
 import { useGameStore } from './store/gameStore';
 import { EngineController } from './engine/EngineController';
 import { NetClient } from './net/NetClient';
@@ -10,8 +10,10 @@ import { LeftRail } from './ui/LeftRail';
 import { RightRail } from './ui/RightRail';
 import { BottomDock } from './ui/BottomDock';
 import { AugmentModal } from './ui/AugmentModal';
-import { CompendiumModal } from './ui/CompendiumModal';
+import { CodexModal } from './ui/CodexModal';
 import { MatchSummaryModal } from './ui/MatchSummaryModal';
+import { EmoteIcon } from './ui/EmoteIcon';
+import { TraitIcon } from './ui/TraitIcon';
 
 export function App() {
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
@@ -22,9 +24,8 @@ export function App() {
   const banner = useGameStore((s) => s.banner);
   const toastError = useGameStore((s) => s.toastError);
   const hoveredUnit = useGameStore((s) => s.hoveredUnit);
-  const hoveredItemPreview = useGameStore((s) => s.hoveredItemPreview);
+  const hoveredTooltip = useGameStore((s) => s.hoveredTooltip);
   const draggingItemIndex = useGameStore((s) => s.draggingItemIndex);
-  const graphicsQuality = useGameStore((s) => s.graphicsQuality);
 
   useEffect(() => {
     void AudioManager.init();
@@ -40,21 +41,15 @@ export function App() {
       sendEquipItem: (itemIndex, uid) => NetClient.send({ type: 'equip_item', itemIndex, uid }),
       sendUseRemover: (uid) => NetClient.send({ type: 'use_remover', uid }),
       sendToggleReady: () => NetClient.send({ type: 'toggle_ready' }),
-      sendCastSpell: (slot, x, z, targetUid) =>
-        NetClient.send({ type: 'cast_spell', slot, x, z, targetUid }),
-      onHoverUnitChange: () => {},
-      onHighlightBoard: () => {},
     });
     engineRef.current = engine;
     NetClient.bindEngine(engine);
 
-    // Check if URL is /r/:roomId
     const match = window.location.pathname.match(/^\/r\/([A-Za-z0-9]{4,10})/);
     const roomId = match ? match[1].toUpperCase() : undefined;
     void NetClient.connectWithWake({
       roomId,
-      create: roomId ? 'pvp' : 'solo',
-      botDifficulty: 'tactical',
+      create: roomId ? 'coop' : 'solo',
     });
 
     return () => {
@@ -63,10 +58,6 @@ export function App() {
       engineRef.current = null;
     };
   }, []);
-
-  useEffect(() => {
-    engineRef.current?.setGraphicsQuality(graphicsQuality === 'lite');
-  }, [graphicsQuality]);
 
   return (
     <div className="ebt-root">
@@ -82,20 +73,27 @@ export function App() {
 
       {(!roomState || roomState.phase === 'lobby') && <LobbyOverlay />}
       <AugmentModal />
-      <CompendiumModal />
+      <CodexModal />
       <MatchSummaryModal />
 
-      {/* Center Moment Banner (Evolution / Perfect Parry / Overtime / Sudden Death / Arena Modifier) */}
+      {/* Center Moment Banner */}
       {banner && (
         <div key={banner.id} className="ebt-banner" style={{ borderColor: banner.color }}>
-          <div style={{ fontSize: 17, fontWeight: 900, color: banner.color }}>{banner.title}</div>
-          <div style={{ fontSize: 12, color: '#e2e8f0' }}>{banner.subtitle}</div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: 16, fontWeight: 900, color: banner.color }}>
+            <EmoteIcon name={banner.emote} size={22} />
+            <span>{banner.title}</span>
+          </div>
+          <div style={{ fontSize: 11.5, color: '#e2e8f0', marginTop: 2 }}>{banner.subtitle}</div>
         </div>
       )}
 
-      {toastError && <div className="ebt-toast">⚠️ {toastError}</div>}
+      {toastError && (
+        <div className="ebt-toast">
+          <EmoteIcon name="emote_alert" size={15} /> {toastError}
+        </div>
+      )}
 
-      {/* Hovered Beast Tooltip + Live Sigil Combine Preview */}
+      {/* Hovered Beast Tooltip + Elemental Hex + Live Sigil Fusion Preview */}
       {hoveredUnit && BEAST_DEFS[hoveredUnit.unit.defId] && (() => {
         const def = BEAST_DEFS[hoveredUnit.unit.defId];
         const sIdx = hoveredUnit.unit.star - 1;
@@ -106,61 +104,59 @@ export function App() {
           const existingSigil = hoveredUnit.unit.items.find((it) => isSigil(it));
           if (existingSigil) {
             if (existingSigil === heldItem) {
-              combineNotice = {
-                ok: false,
-                text: '⚠️ Hai Ấn cùng hệ không thể hợp nhất!',
-                color: '#f87171',
-              };
+              combineNotice = { ok: false, text: 'Hai Ấn cùng hệ không thể hợp nhất!', color: '#f87171' };
             } else {
               const cid = combineSigils(heldItem, existingSigil);
               if (cid) {
                 const cdef = ITEM_DEFS[cid];
                 combineNotice = {
                   ok: true,
-                  text: `✨ SẼ GHÉP THÀNH: ${cdef.icon} ${cdef.name} (${cdef.statsLabel})${cdef.passive ? ` — ${cdef.passive}` : ''}`,
+                  text: `SẼ GHÉP: ${cdef.icon} ${cdef.name} (${cdef.statsLabel})`,
                   color: cdef.color,
                 };
               }
             }
           }
         }
+        const elemHex =
+          hoveredUnit.unit.location === 'board' && roomState
+            ? roomState.elementalHexes.find((h) => h.col === hoveredUnit.unit.col && h.row === hoveredUnit.unit.row)
+            : null;
+
         return (
           <div
             className="ebt-tooltip"
             style={{
-              left: Math.min(window.innerWidth - 275, hoveredUnit.screenX + 14),
-              top: Math.max(60, hoveredUnit.screenY - 90),
+              left: Math.min(window.innerWidth - 280, Math.max(8, hoveredUnit.screenX + 14)),
+              top: Math.max(54, hoveredUnit.screenY - 120),
               borderColor: combineNotice ? combineNotice.color : undefined,
             }}
           >
             {combineNotice && (
-              <div
-                style={{
-                  marginBottom: 6,
-                  padding: '4px 6px',
-                  borderRadius: 6,
-                  fontSize: 10.5,
-                  fontWeight: 800,
-                  background: combineNotice.ok ? 'rgba(250,204,21,0.16)' : 'rgba(185,28,28,0.35)',
-                  border: `1px solid ${combineNotice.color}`,
-                  color: combineNotice.ok ? '#fef08a' : '#fca5a5',
-                }}
-              >
+              <div style={{ marginBottom: 5, padding: '3px 6px', borderRadius: 5, fontSize: 10.5, fontWeight: 800, background: combineNotice.ok ? 'rgba(250,204,21,0.16)' : 'rgba(185,28,28,0.35)', border: `1px solid ${combineNotice.color}`, color: combineNotice.ok ? '#fef08a' : '#fca5a5' }}>
                 {combineNotice.text}
               </div>
             )}
-            <div style={{ fontWeight: 800, fontSize: 13 }}>
-              {def.name} <span style={{ color: '#facc15' }}>{'★'.repeat(hoveredUnit.unit.star)}</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 800, fontSize: 12.5 }}>
+              <span>{def.name} <span style={{ color: '#facc15' }}>{'★'.repeat(hoveredUnit.unit.star)}</span></span>
+              {def.slotCost === 2 && <span className="ebt-badge gold">2 SLOT</span>}
             </div>
-            <div style={{ fontSize: 10.5, color: '#7dd3fc' }}>
-              {ALL_TRAITS[def.origin].icon} {ALL_TRAITS[def.origin].name} · {ALL_TRAITS[def.element].icon} {ALL_TRAITS[def.element].name} · Tầm {def.range}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10.5, color: '#7dd3fc', marginTop: 2 }}>
+              <TraitIcon id={def.origin} size={13} /> {ALL_TRAITS[def.origin].name}
+              <TraitIcon id={def.element} size={13} /> {ALL_TRAITS[def.element].name}
+              <span>· Tầm {def.range}</span>
             </div>
             <div style={{ fontSize: 11, marginTop: 4 }}>
-              ❤️ {def.hp[sIdx]} · ⚔️ {def.ad[sIdx]} · 🛡️ {def.armor}/{def.mr} · ⚡ {def.as.toFixed(2)}
+              HP {def.hp[sIdx]} · ATK {def.ad[sIdx]} · Giáp {def.armor}/{def.mr} · TĐ {def.as.toFixed(2)}
             </div>
             <div style={{ fontSize: 10.5, color: '#fde047', marginTop: 4 }}>
               <b>{def.skillName}:</b> {def.skillDesc}
             </div>
+            {elemHex && (
+              <div style={{ marginTop: 4, fontSize: 10, color: ELEMENTAL_HEX_DEFS[elemHex.kind].color, fontWeight: 700 }}>
+                {ELEMENTAL_HEX_DEFS[elemHex.kind].name}: {ELEMENTAL_HEX_DEFS[elemHex.kind].desc}
+              </div>
+            )}
             {hoveredUnit.unit.items.length > 0 && (
               <div style={{ marginTop: 4, fontSize: 10.5 }}>
                 Đang đeo: {hoveredUnit.unit.items.map((id) => `${ITEM_DEFS[id].icon} ${ITEM_DEFS[id].name}`).join(', ')}
@@ -170,18 +166,18 @@ export function App() {
         );
       })()}
 
-      {/* Hovered Item Preview Tooltip */}
-      {hoveredItemPreview && (
+      {/* Generic Floating Tooltip (Traits / Items / Augments / Shop Cards) */}
+      {hoveredTooltip && (
         <div
           className="ebt-tooltip"
           style={{
-            left: Math.min(window.innerWidth - 260, hoveredItemPreview.x),
-            top: Math.max(60, hoveredItemPreview.y - 60),
-            borderColor: hoveredItemPreview.color,
+            left: Math.min(window.innerWidth - 270, Math.max(8, hoveredTooltip.x)),
+            top: Math.max(50, Math.min(window.innerHeight - 140, hoveredTooltip.y)),
+            borderColor: hoveredTooltip.color,
             whiteSpace: 'pre-line',
           }}
         >
-          {hoveredItemPreview.text}
+          {hoveredTooltip.text}
         </div>
       )}
     </div>

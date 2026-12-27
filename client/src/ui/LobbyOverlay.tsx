@@ -1,25 +1,22 @@
-import { useEffect, useState } from 'react';
-import { AVATAR_DEFS, type BotDifficulty } from '@ebt/shared';
+import { useState } from 'react';
+import { AVATAR_DEFS } from '@ebt/shared';
 import { useGameStore } from '../store/gameStore';
 import { NetClient } from '../net/NetClient';
 import { AudioManager } from '../audio/AudioManager';
+import { EmoteIcon } from './EmoteIcon';
 
 export function LobbyOverlay() {
   const roomState = useGameStore((s) => s.roomState);
   const connStatus = useGameStore((s) => s.connStatus);
   const wakeMessage = useGameStore((s) => s.wakeMessage);
+  const highScore = useGameStore((s) => s.highScore);
+  const setCodexOpen = useGameStore((s) => s.setCodexOpen);
+
   const [name, setName] = useState(() => {
     try { return localStorage.getItem('ebt_name') || 'Thuần Thú Sư'; } catch { return 'Thuần Thú Sư'; }
   });
-  const [botDiff, setBotDiff] = useState<BotDifficulty>('tactical');
   const [joinCode, setJoinCode] = useState('');
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (roomState && roomState.players[roomState.mySide].name) {
-      // keep user-entered name synced once
-    }
-  }, [roomState]);
 
   const saveName = (v: string) => {
     setName(v);
@@ -30,12 +27,11 @@ export function LobbyOverlay() {
   };
 
   const me = roomState ? roomState.players[roomState.mySide] : null;
-  const opp = roomState ? roomState.players[roomState.mySide === 0 ? 1 : 0] : null;
+  const partner = roomState ? roomState.players[roomState.mySide === 0 ? 1 : 0] : null;
 
   const copyInvite = () => {
     if (!roomState) return;
-    const url = `${window.location.origin}/r/${roomState.roomId}`;
-    void navigator.clipboard?.writeText(url);
+    void navigator.clipboard?.writeText(`${window.location.origin}/r/${roomState.roomId}`);
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
     AudioManager.playSfx('ui_confirm');
@@ -44,11 +40,11 @@ export function LobbyOverlay() {
   if (connStatus === 'waking' || connStatus === 'connecting') {
     return (
       <div className="ebt-modal-backdrop">
-        <div className="panel" style={{ padding: 28, textAlign: 'center', maxWidth: 420 }}>
-          <div style={{ fontSize: 38, marginBottom: 8 }}>🐉</div>
-          <h2 style={{ margin: '0 0 8px', color: '#38bdf8' }}>Cờ Thú Nguyên Tố 3D</h2>
+        <div className="panel" style={{ padding: 26, textAlign: 'center', maxWidth: 400 }}>
+          <EmoteIcon name="emote_stars" size={40} />
+          <h2 style={{ margin: '8px 0 6px', color: '#38bdf8' }}>Cờ Thú Nguyên Tố 3D</h2>
           <p style={{ margin: 0, color: '#cbd5e1', fontSize: 13 }}>
-            {wakeMessage || 'Đang kết nối tới đấu trường...'}
+            {wakeMessage || 'Đang kết nối tới đấu trường Hex...'}
           </p>
         </div>
       </div>
@@ -56,150 +52,148 @@ export function LobbyOverlay() {
   }
 
   return (
-    <div className="ebt-modal-backdrop" style={{ background: 'rgba(5, 10, 20, 0.56)' }}>
-      <div className="panel" style={{ width: 760, maxWidth: '94vw', padding: 22 }}>
+    <div className="ebt-modal-backdrop" style={{ background: 'rgba(5, 10, 20, 0.54)' }}>
+      <div className="panel" style={{ width: 720, maxWidth: '94vw', padding: 22 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <div>
-            <h1 style={{ margin: 0, fontSize: 24, letterSpacing: 0.4 }}>
-              🐉 <span style={{ color: '#38bdf8' }}>CỜ THÚ</span>{' '}
+            <h1 style={{ margin: 0, fontSize: 23, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <EmoteIcon name="emote_stars" size={26} />
+              <span style={{ color: '#38bdf8' }}>CỜ THÚ</span>
               <span style={{ color: '#facc15' }}>NGUYÊN TỐ 3D</span>
             </h1>
-            <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
-              1v1 Auto-Battler • 42 Linh Thú Tiến Hóa 3D • 7 Tộc × 6 Hệ • 9 Phép Chủ Động (Q/W/E)
+            <div style={{ fontSize: 11.5, color: '#94a3b8', marginTop: 3 }}>
+              Co-op Vô Hạn Level • Sàn Lục Giác 8 × 8 • 42 Linh Thú • Cự Thú 2 Slot
             </div>
           </div>
-          {roomState && (
-            <div style={{ textAlign: 'right' }}>
-              <div style={{ fontSize: 11, color: '#94a3b8' }}>MÃ PHÒNG</div>
-              <div style={{ fontSize: 18, fontWeight: 800, color: '#facc15', letterSpacing: 2 }}>
-                {roomState.roomId}
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {highScore > 0 && (
+              <div className="ebt-highscore-chip">
+                <EmoteIcon name="emote_star" size={14} /> Kỷ Lục: Lv.{highScore}
               </div>
-              {roomState.mode === 'pvp' && (
-                <button className="btn" style={{ marginTop: 4, fontSize: 11 }} onClick={copyInvite}>
-                  {copied ? '✅ Đã copy link!' : '📋 Copy link mời bạn'}
-                </button>
-              )}
-            </div>
-          )}
+            )}
+            <button className="btn" onClick={() => setCodexOpen(true)} style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              <EmoteIcon name="emote_idea" size={16} /> Bách Khoa [B]
+            </button>
+          </div>
         </div>
 
-        {/* Name + Mode */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 14 }}>
-          <div style={{ background: 'rgba(15,23,42,0.75)', borderRadius: 10, padding: 12, border: '1px solid rgba(255,255,255,0.1)' }}>
-            <div style={{ fontSize: 11, color: '#94a3b8', marginBottom: 4 }}>TÊN THUẦN THÚ SƯ</div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
+          {/* Solo Endless */}
+          <div className="ebt-lobby-card">
+            <div className="ebt-micro-label">TÊN THUẦN THÚ SƯ</div>
             <input
               value={name}
               maxLength={16}
               onChange={(e) => saveName(e.target.value)}
               placeholder="Nhập tên (2-16 ký tự)"
-              style={{
-                width: '100%', padding: '7px 10px', borderRadius: 6,
-                border: '1px solid rgba(148,163,184,0.35)', background: '#0b1220',
-                color: '#f8fafc', fontSize: 14, fontWeight: 600,
-              }}
+              className="ebt-input"
+              style={{ width: '100%', fontSize: 14, fontWeight: 700, padding: '7px 10px' }}
             />
-            <div style={{ marginTop: 10, fontSize: 11, color: '#94a3b8' }}>
-              CHẾ ĐỘ LUYỆN TẬP SOLO VS BOT
-            </div>
-            <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-              {([['novice', 'Tân Thủ'], ['tactical', 'Chiến Thuật'], ['master', 'Cao Thủ']] as const).map(([id, label]) => (
-                <button
-                  key={id}
-                  className={`btn ${botDiff === id ? 'btn-primary' : ''}`}
-                  style={{ flex: 1 }}
-                  onClick={() => setBotDiff(id)}
-                >
-                  {label}
-                </button>
-              ))}
+            <div style={{ fontSize: 11.5, color: '#94a3b8', marginTop: 10 }}>
+              Chơi Solo Vô Hạn trên toàn bộ 32 ô lục giác nửa dưới.
             </div>
             <button
               className="btn btn-gold"
-              style={{ width: '100%', marginTop: 10, padding: '9px 12px', fontSize: 14 }}
+              style={{ width: '100%', marginTop: 10, padding: '10px 12px', fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
               onClick={() => {
                 AudioManager.unlock();
                 AudioManager.playSfx('sfx_wave_horn');
-                NetClient.send({ type: 'start_solo', botDifficulty: botDiff });
+                NetClient.send({ type: 'start_solo' });
               }}
             >
-              ⚔️ Chơi Ngay Với Bot ({botDiff === 'novice' ? 'Tân Thủ' : botDiff === 'master' ? 'Cao Thủ' : 'Chiến Thuật'})
+              <EmoteIcon name="emote_star" size={16} /> Bắt Đầu Solo Vô Hạn
             </button>
           </div>
 
-          <div style={{ background: 'rgba(15,23,42,0.75)', borderRadius: 10, padding: 12, border: '1px solid rgba(255,255,255,0.1)' }}>
-            <div style={{ fontSize: 11, color: '#94a3b8', marginBottom: 4 }}>CHẾ ĐỘ 1v1 PvP TRỰC TIẾP</div>
-            <div style={{ display: 'flex', gap: 6 }}>
+          {/* Co-op 2P */}
+          <div className="ebt-lobby-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span className="ebt-micro-label">CO-OP 2 NGƯỜI</span>
+              {roomState?.mode === 'coop' && (
+                <span style={{ color: '#facc15', fontWeight: 900, letterSpacing: 1.5, fontSize: 13 }}>
+                  {roomState.roomId}
+                </span>
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
               <input
                 value={joinCode}
                 maxLength={6}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                placeholder="Mã phòng 6 ký tự..."
-                style={{
-                  flex: 1, padding: '7px 10px', borderRadius: 6,
-                  border: '1px solid rgba(148,163,184,0.35)', background: '#0b1220',
-                  color: '#facc15', fontSize: 13, fontWeight: 700, letterSpacing: 1.5,
-                }}
+                placeholder="Mã phòng..."
+                className="ebt-input"
+                style={{ flex: 1, color: '#facc15', fontWeight: 800, letterSpacing: 1.2 }}
               />
               <button
                 className="btn btn-primary"
                 onClick={() => {
                   if (joinCode.length >= 4) {
                     AudioManager.unlock();
-                    void NetClient.connectWithWake({ roomId: joinCode, create: 'pvp', name });
+                    void NetClient.connectWithWake({ roomId: joinCode, create: 'coop', name });
                   }
                 }}
               >
-                Vào Phòng
+                Vào
               </button>
             </div>
-            <button
-              className="btn"
-              style={{ width: '100%', marginTop: 8 }}
-              onClick={() => {
-                AudioManager.unlock();
-                void NetClient.connectWithWake({ create: 'pvp', name });
-              }}
-            >
-              🏟️ Tạo Phòng PvP Mới & Mời Bạn
-            </button>
-            {roomState?.mode === 'pvp' && (
+            <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+              <button
+                className="btn"
+                style={{ flex: 1 }}
+                onClick={() => {
+                  AudioManager.unlock();
+                  void NetClient.connectWithWake({ create: 'coop', name });
+                }}
+              >
+                Tạo Phòng Co-op
+              </button>
+              {roomState?.mode === 'coop' && (
+                <button className="btn" onClick={copyInvite}>
+                  {copied ? 'Đã Copy' : 'Copy Link'}
+                </button>
+              )}
+            </div>
+            {roomState?.mode === 'coop' && (
               <button
                 className={`btn ${me?.ready ? 'btn-ready-on' : 'btn-primary'}`}
-                style={{ width: '100%', marginTop: 8, padding: '9px 12px', fontSize: 14 }}
+                style={{ width: '100%', marginTop: 8, padding: '8px 12px', fontSize: 13 }}
                 onClick={() => {
                   AudioManager.unlock();
                   NetClient.send({ type: 'toggle_ready' });
                 }}
               >
-                {me?.ready ? '✅ Đã Sẵn Sàng (Đợi đối thủ...)' : '🚀 Sẵn Sàng Vào Trận PvP'}
+                {me?.ready ? 'Đã Sẵn Sàng (Chờ đồng đội...)' : 'Sẵn Sàng Co-op'}
               </button>
             )}
-            <div style={{ marginTop: 6, fontSize: 11, color: '#94a3b8' }}>
-              Đối thủ: <b style={{ color: opp?.connected ? '#4ade80' : '#f97316' }}>
-                {opp?.name} {opp?.isBot ? '(Bot)' : opp?.connected ? (opp.ready ? '• Sẵn sàng' : '• Đang chờ') : '• Trống'}
+            <div style={{ marginTop: 5, fontSize: 11, color: '#94a3b8' }}>
+              Đồng đội: <b style={{ color: partner?.connected ? '#4ade80' : '#f59e0b' }}>
+                {roomState?.mode === 'coop' && partner?.connected
+                  ? `${partner.name} ${partner.ready ? '• Sẵn sàng' : '• Đang chờ'}`
+                  : 'Chưa vào phòng'}
               </b>
             </div>
           </div>
         </div>
 
-        {/* 8-Avatar anti-duplicate picker */}
+        {/* 8-Avatar Picker */}
         <div>
-          <div style={{ fontSize: 11, color: '#94a3b8', marginBottom: 6 }}>
-            CHỌN THÚ ĐẠI DIỆN 3D (CHỐNG TRÙNG PHÒNG 1v1)
+          <div className="ebt-micro-label" style={{ marginBottom: 6 }}>
+            CHỌN THÚ ĐẠI DIỆN 3D (HIỂN THỊ NHỎ GỌN BÊN CẠNH HÀNG CHỜ)
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
             {AVATAR_DEFS.map((av) => {
               const isMine = me?.avatarId === av.id;
-              const isOpp = roomState?.mode === 'pvp' && opp?.avatarId === av.id;
+              const isPartner = roomState?.mode === 'coop' && partner?.connected && partner?.avatarId === av.id;
               return (
                 <button
                   key={av.id}
-                  disabled={!!isOpp}
+                  disabled={Boolean(isPartner)}
                   className="btn"
                   style={{
                     textAlign: 'left',
                     padding: '6px 8px',
-                    borderColor: isMine ? '#facc15' : isOpp ? '#ef4444' : undefined,
+                    borderColor: isMine ? '#facc15' : isPartner ? '#ef4444' : undefined,
                     background: isMine ? 'rgba(250,204,21,0.16)' : undefined,
                   }}
                   onClick={() => {
@@ -207,19 +201,14 @@ export function LobbyOverlay() {
                     NetClient.send({ type: 'update_profile', avatarId: av.id });
                   }}
                 >
-                  <div style={{ fontSize: 12, fontWeight: 700, color: av.color }}>{av.name}</div>
-                  <div style={{ fontSize: 10, color: '#94a3b8' }}>
-                    {isOpp ? `🔒 ${opp?.name}` : isMine ? '⭐ Đang chọn' : av.style}
+                  <div style={{ fontSize: 11.5, fontWeight: 700, color: av.color }}>{av.name}</div>
+                  <div style={{ fontSize: 9.5, color: '#94a3b8' }}>
+                    {isPartner ? `Đã chọn (${partner?.name})` : isMine ? 'Đang chọn' : av.style}
                   </div>
                 </button>
               );
             })}
           </div>
-        </div>
-
-        <div style={{ marginTop: 12, fontSize: 11, color: '#94a3b8', display: 'flex', justifyContent: 'space-between' }}>
-          <span>Phím tắt: <b>1–5</b> Mua · <b>D</b> Roll · <b>G</b> EXP · <b>S</b> Bán · <b>Q/W/E</b> Phép · <b>Space</b> Sẵn Sàng · <b>F</b> Fullscreen</span>
-          <span><b>M/N</b> Nhạc nền</span>
         </div>
       </div>
     </div>

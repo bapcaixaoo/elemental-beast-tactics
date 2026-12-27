@@ -1,31 +1,33 @@
 import {
-  BOARD_COLS,
-  BOARD_ROWS,
   COMBAT_MAX_SEC,
-  MAX_SPIRIT,
   OVERTIME_START_SEC,
-  PERFECT_PARRY_SPIRIT,
-  SPIRIT_ON_ALLY_DEATH,
-  SPIRIT_ON_SKILL,
-  SPIRIT_PER_SEC,
-  SPIRIT_PER_SEC_OVERTIME,
-  START_SPIRIT,
+  STAR3_MANA_DISCOUNT,
+  STAR_SKILL_MULT,
   TICK_DT,
-  TILE_SIZE,
-  boardToWorld,
-  unitSurvivorDamage,
+  type ElementalHexTile,
   type ElementId,
   type OriginId,
   type TraitId,
 } from '../constants.js';
 import type { ArenaModifierId } from '../defs/arenaModifiers.js';
 import type { AugmentId } from '../defs/augments.js';
-import { BEAST_DEFS, PVE_MONSTER_DEFS, PVE_WAVES, SUMMON_DEFS } from '../defs/beasts.js';
+import { BEAST_DEFS, PVE_MONSTER_DEFS, SUMMON_DEFS } from '../defs/beasts.js';
 import { ITEM_DEFS, type ItemId } from '../defs/items.js';
-import { SPELL_DEFS, type SpellId, type SpellShape, type SpellSlot } from '../defs/spells.js';
+import {
+  HEX_COLS,
+  HEX_ROWS,
+  PREP_YAW_ALLY,
+  PREP_YAW_ENEMY,
+  computeFacingYaw,
+  findHexPathNextStep,
+  findNearestFreeHex,
+  getHexNeighbors,
+  hexDistance,
+  hexToWorld,
+  isValidHex,
+} from '../hexMath.js';
 import {
   UNIT_FLAG,
-  type ActiveTelegraph,
   type CombatEvent,
   type CombatFrameSnapshot,
   type DamageMeterEntry,
@@ -33,22 +35,21 @@ import {
   type Side,
   type UnitTuple,
 } from '../protocol.js';
+import type { EnemyWaveSpec } from './WaveGenerator.js';
 import { calcManaOnAttack, calcManaOnDamage, computeDamage, getTraitMap } from './combatMath.js';
 import { SeededRng } from './rng.js';
 
-export interface CombatSideInput {
+export interface AllyArmyInput {
   side: Side;
   units: OwnedUnit[];
   augments: AugmentId[];
   emblemTrait: TraitId | null;
-  spells: Record<SpellSlot, SpellId>;
   pactBonusRounds: number;
 }
 
 interface ShieldInstance {
   amount: number;
   remaining: number;
-  fromQSpellGuard?: boolean; // W1 Thánh Khiên reduces Q damage 40% & triggers Perfect Parry
 }
 
 interface StatusState {
@@ -60,11 +61,9 @@ interface StatusState {
   tauntByUid: string | null;
   burnTimer: number;
   burnDpsPct: number;
-  burnSourceSide: Side | null;
   poisonTimer: number;
   poisonStacks: number;
   poisonDpsPerStack: number;
-  poisonSourceSide: Side | null;
   chillTimer: number;
   chillPct: number;
   freezeStacks: number;
@@ -83,25 +82,44 @@ interface StatusState {
   lifestealBuffTimer: number;
   lifestealBuffPct: number;
   dodgeOnceUsed: boolean;
-  // W2 Cleanse / W1 Aegis perfect-parry window
-  aegisParryWindow: number;
-  cleanseDebuffFromQ: boolean;
-  qDebuffTimer: number;
+}
+
+interface BossStomp {
+  x: number;
+  z: number;
+  col: number;
+  row: number;
+  radiusHex: number;
+  remaining: number;
+  damage: number;
+  sourceUid: string;
 }
 
 interface SimUnit {
   uid: string;
-  side: Side;
+  team: 0 | 1; // 0 = Ally (P1 + P2), 1 = Enemy wave
+  ownerSide: 0 | 1 | 2; // 0 = P1, 1 = P2, 2 = Enemy
   defId: string;
   star: 1 | 2 | 3;
   cost: number;
+  slotCost: 1 | 2;
   origin: OriginId | null;
   element: ElementId;
   role: string;
   isSummon: boolean;
   isBoss: boolean;
+  // Discrete Hex coordinates locked in occupancy[8][8]
+  col: number;
+  row: number;
+  // Smooth world interpolation
   x: number;
   z: number;
+  fromX: number;
+  fromZ: number;
+  toX: number;
+  toZ: number;
+  moveProgress: number; // 0..1 (1 = arrived at hex center)
+  stepDuration: number; // sec to traverse 1 hex
   yaw: number;
   hp: number;
   maxHp: number;
@@ -110,7 +128,7 @@ interface SimUnit {
   ap: number;
   armor: number;
   mr: number;
-  range: number; // world units
+  rangeHex: number;
   baseAs: number;
   as: number;
   crit: number;
@@ -118,8 +136,8 @@ interface SimUnit {
   dodge: number;
   mana: number;
   maxMana: number;
+  bonusManaPerSec: number;
   dmgAmp: number;
-  moveSpeed: number;
   items: ItemId[];
   shields: ShieldInstance[];
   status: StatusState;
@@ -152,29 +170,9 @@ interface SimUnit {
   hasYinYang: boolean;
   sunfireTick: number;
   elderwoodTick: number;
-  // Damage tracking
+  bossStompTimer: number;
   meter: DamageMeterEntry;
-  // AI target
   targetUid: string | null;
-  // Active gravity well pull
-  gravityTimer: number;
-  gravityX: number;
-  gravityZ: number;
-}
-
-interface ActiveZone {
-  side: Side;
-  kind: 'poison' | 'blizzard' | 'rift' | 'atlas' | 'heal';
-  x: number;
-  z: number;
-  radius: number;
-  length: number;
-  dirX: number;
-  dirZ: number;
-  remaining: number;
-  tickTimer: number;
-  dps: number;
-  sourceUid: string;
 }
 
 function emptyStatus(): StatusState {
@@ -187,11 +185,9 @@ function emptyStatus(): StatusState {
     tauntByUid: null,
     burnTimer: 0,
     burnDpsPct: 0,
-    burnSourceSide: null,
     poisonTimer: 0,
     poisonStacks: 0,
     poisonDpsPerStack: 0,
-    poisonSourceSide: null,
     chillTimer: 0,
     chillPct: 0,
     freezeStacks: 0,
@@ -210,9 +206,6 @@ function emptyStatus(): StatusState {
     lifestealBuffTimer: 0,
     lifestealBuffPct: 0,
     dodgeOnceUsed: false,
-    aegisParryWindow: 0,
-    cleanseDebuffFromQ: false,
-    qDebuffTimer: 0,
   };
 }
 
@@ -220,170 +213,163 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-function dist(ax: number, az: number, bx: number, bz: number): number {
-  const dx = ax - bx;
-  const dz = az - bz;
-  return Math.sqrt(dx * dx + dz * dz);
-}
-
-function clampWorldX(x: number): number {
-  const limit = (BOARD_COLS * TILE_SIZE) / 2 - 0.55;
-  return Math.max(-limit, Math.min(limit, x));
-}
-
-function clampWorldZ(z: number): number {
-  const limit = (BOARD_ROWS * TILE_SIZE) / 2 - 0.55;
-  return Math.max(-limit, Math.min(limit, z));
-}
-
-function pointInShape(
-  px: number,
-  pz: number,
-  sx: number,
-  sz: number,
-  shape: SpellShape,
-  radiusTiles: number,
-  lengthTiles: number,
-  dirX: number,
-  dirZ: number
-): boolean {
-  const r = radiusTiles * TILE_SIZE;
-  const len = lengthTiles * TILE_SIZE;
-  const dx = px - sx;
-  const dz = pz - sz;
-
-  if (shape === 'circle' || shape === 'ally') {
-    return dx * dx + dz * dz <= r * r;
-  }
-  if (shape === 'cross') {
-    const halfLen = len / 2;
-    const armHalf = Math.max(0.85, r);
-    const inH = Math.abs(dx) <= halfLen && Math.abs(dz) <= armHalf;
-    const inV = Math.abs(dz) <= halfLen && Math.abs(dx) <= armHalf;
-    return inH || inV;
-  }
-  if (shape === 'line') {
-    const dLen = Math.hypot(dirX, dirZ) || 1;
-    const ux = dirX / dLen;
-    const uz = dirZ / dLen;
-    const proj = dx * ux + dz * uz;
-    const perp = Math.abs(-dx * uz + dz * ux);
-    return Math.abs(proj) <= len / 2 && perp <= Math.max(0.95, r);
-  }
-  if (shape === 'cone') {
-    const d = Math.hypot(dx, dz);
-    if (d > len) return false;
-    if (d < 0.5) return true;
-    const dLen = Math.hypot(dirX, dirZ) || 1;
-    const dot = (dx / d) * (dirX / dLen) + (dz / d) * (dirZ / dLen);
-    return dot >= Math.cos((40 * Math.PI) / 180);
-  }
-  return dx * dx + dz * dz <= r * r;
-}
-
 export interface CombatResult {
-  winnerSide: Side | 'draw';
+  winnerSide: 0 | 1 | 'draw'; // 0 = Ally win, 1 = Enemy win
   durationSec: number;
-  survivorsP1: number;
-  survivorsP2: number;
-  survivorDmgP1: number; // damage P1 deals to P2 if P1 wins
-  survivorDmgP2: number; // damage P2 deals to P1 if P2 wins
-  pveCleared?: boolean;
-  pveBossSlain?: boolean;
+  survivingAllies: number;
+  survivingEnemies: number;
+  bossAlive: boolean;
+  bossSlain: boolean;
   damageMeter: DamageMeterEntry[];
-  perfectParries: [number, number];
-  spellsCast: [number, number];
 }
 
 export class CombatSimulator {
   private rng: SeededRng;
-  public readonly isPve: boolean;
-  public readonly pveRound: 3 | 7 | 11 | null;
+  public readonly level: number;
+  public readonly isBossLevel: boolean;
   public readonly arenaModifier: ArenaModifierId;
+  public readonly elementalHexes: ElementalHexTile[];
   public readonly overtimeStartSec: number;
 
   public t = 0;
+  public tickCount = 0;
   public overtime = false;
   public finished = false;
   public result: CombatResult | null = null;
 
-  public spirit: [number, number] = [START_SPIRIT, START_SPIRIT];
-  public cooldowns: [Record<SpellSlot, number>, Record<SpellSlot, number>] = [
-    { Q: 0, W: 0, E: 0 },
-    { Q: 0, W: 0, E: 0 },
-  ];
-  public perfectParries: [number, number] = [0, 0];
-  public spellsCast: [number, number] = [0, 0];
+  /** Strict 8x8 occupancy lock: at every tick, each hex holds at most 1 alive unit */
+  private occupancy: (SimUnit | null)[][] = Array.from({ length: HEX_ROWS }, () =>
+    Array.from({ length: HEX_COLS }, () => null)
+  );
 
-  private sides: [CombatSideInput, CombatSideInput];
-  private traitMaps: [Map<TraitId, { count: number; tier: 0 | 1 | 2 | 3 }>, Map<TraitId, { count: number; tier: 0 | 1 | 2 | 3 }>];
+  private allies: AllyArmyInput[];
+  private teamTraitMap: Map<TraitId, { count: number; tier: 0 | 1 | 2 | 3 }>;
+  private enemyTraitMap: Map<TraitId, { count: number; tier: 0 | 1 | 2 | 3 }>;
   private units: SimUnit[] = [];
-  private telegraphs: ActiveTelegraph[] = [];
-  private zones: ActiveZone[] = [];
+  private bossStomps: BossStomp[] = [];
   private events: CombatEvent[] = [];
   private uidSeq = 1;
-  private dinoRoar4Done = [false, false];
-  private dinoRoar12Done = [false, false];
+  private dinoRoar4Done = false;
+  private dinoRoar12Done = false;
   private oceanTick = 0;
   private poisonRegenTick = 0;
   private cartoonPumpTick = 0;
-  private bossRoarTimer = 5.5;
-  private parryAwardedForTelegraph = new Set<string>();
 
   constructor(
-    p1: CombatSideInput,
-    p2: CombatSideInput,
+    allies: AllyArmyInput[],
+    enemyWave: EnemyWaveSpec,
     options: {
       seed?: number;
-      isPve?: boolean;
-      pveRound?: 3 | 7 | 11 | null;
       arenaModifier?: ArenaModifierId;
+      elementalHexes?: ElementalHexTile[];
     } = {}
   ) {
     this.rng = new SeededRng(options.seed ?? 1337);
-    this.isPve = !!options.isPve;
-    this.pveRound = options.pveRound ?? null;
+    this.level = enemyWave.level;
+    this.isBossLevel = enemyWave.isBoss;
     this.arenaModifier = options.arenaModifier ?? 'mod_balanced';
-    this.overtimeStartSec = this.arenaModifier === 'mod_blazing_arena' ? 19 : OVERTIME_START_SEC;
+    this.elementalHexes = options.elementalHexes ?? [];
+    this.overtimeStartSec = this.arenaModifier === 'mod_blazing_arena' ? 20 : OVERTIME_START_SEC;
 
-    this.sides = [p1, p2];
-    this.traitMaps = [
-      getTraitMap(p1.units, p1.emblemTrait),
-      getTraitMap(p2.units, p2.emblemTrait),
-    ];
+    this.allies = allies;
 
-    // Starting spirit
-    for (const s of [0, 1] as Side[]) {
-      let sp = START_SPIRIT;
-      if (this.hasAug(s, 'aug_s_mana_flow')) sp = 45;
-      if (this.arenaModifier === 'mod_spirit_spring') sp += 15;
-      this.spirit[s] = Math.min(MAX_SPIRIT, sp);
+    // Combined Co-op team trait map (all ally units share synergies!)
+    const combinedUnits: OwnedUnit[] = [];
+    let primaryEmblem: TraitId | null = null;
+    for (const a of allies) {
+      combinedUnits.push(...a.units);
+      if (!primaryEmblem && a.emblemTrait) primaryEmblem = a.emblemTrait;
+    }
+    this.teamTraitMap = getTraitMap(combinedUnits, primaryEmblem);
+
+    const enemyAsOwned: OwnedUnit[] = enemyWave.units
+      .filter((u) => BEAST_DEFS[u.defId])
+      .map((u) => ({
+        uid: u.uid,
+        defId: u.defId,
+        star: u.star,
+        location: 'board',
+        col: u.col,
+        row: u.row,
+        benchIndex: -1,
+        items: u.items,
+      }));
+    this.enemyTraitMap = getTraitMap(enemyAsOwned, null);
+
+    // Spawn all ally units on lower half (row 4..7, facing UP -Z => Math.PI)
+    for (const a of allies) {
+      for (const u of a.units) {
+        this.spawnAllyUnit(u, a);
+      }
     }
 
-    // Spawn player armies
-    for (const u of p1.units) this.units.push(this.spawnPlayable(u, 0));
-    if (this.isPve && this.pveRound) {
-      const wave = PVE_WAVES[this.pveRound];
-      for (const m of wave.units) this.units.push(this.spawnPveMonster(m.id, m.col, m.row));
-    } else {
-      for (const u of p2.units) this.units.push(this.spawnPlayable(u, 1));
+    // Spawn all enemy wave units on upper half (row 0..3, facing DOWN +Z => 0)
+    for (const eu of enemyWave.units) {
+      this.spawnEnemyUnit(eu);
     }
 
-    // Apply combat-start traits (shields, summons, ocean tidal wave, vanguard)
+    // Apply combat-start trait summons & effects
     this.applyCombatStartTraits(0);
-    if (!this.isPve) this.applyCombatStartTraits(1);
+    if (enemyWave.level >= 8) {
+      this.applyCombatStartTraits(1);
+    }
   }
 
-  private hasAug(side: Side, id: AugmentId): boolean {
-    return this.sides[side].augments.includes(id);
+  private hasTeamAug(id: AugmentId): boolean {
+    return this.allies.some((a) => a.augments.includes(id));
   }
 
-  private traitTier(side: Side, id: TraitId): 0 | 1 | 2 | 3 {
-    return this.traitMaps[side].get(id)?.tier ?? 0;
+  private hasSideAug(side: Side, id: AugmentId): boolean {
+    return this.allies.find((a) => a.side === side)?.augments.includes(id) ?? false;
   }
 
-  private spawnPlayable(owned: OwnedUnit, side: Side): SimUnit {
+  private traitTier(team: 0 | 1, id: TraitId): 0 | 1 | 2 | 3 {
+    return (team === 0 ? this.teamTraitMap : this.enemyTraitMap).get(id)?.tier ?? 0;
+  }
+
+  private isOccupied = (col: number, row: number): boolean => {
+    if (!isValidHex(col, row)) return true;
+    return this.occupancy[row][col] !== null;
+  };
+
+  private claimHex(u: SimUnit, col: number, row: number): boolean {
+    if (!isValidHex(col, row)) return false;
+    if (this.occupancy[row][col] !== null && this.occupancy[row][col] !== u) return false;
+    if (isValidHex(u.col, u.row) && this.occupancy[u.row][u.col] === u) {
+      this.occupancy[u.row][u.col] = null;
+    }
+    u.col = col;
+    u.row = row;
+    this.occupancy[row][col] = u;
+    return true;
+  }
+
+  private releaseHex(u: SimUnit): void {
+    if (isValidHex(u.col, u.row) && this.occupancy[u.row][u.col] === u) {
+      this.occupancy[u.row][u.col] = null;
+    }
+  }
+
+  /** Test helper verifying strict 1-unit-per-hex invariant across all alive units */
+  public verifySingleUnitPerHex(): boolean {
+    const seen = new Set<string>();
+    for (const u of this.units) {
+      if (!u.alive) continue;
+      if (!isValidHex(u.col, u.row)) return false;
+      const key = `${u.col},${u.row}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      if (this.occupancy[u.row][u.col] !== u) return false;
+    }
+    return true;
+  }
+
+  private spawnAllyUnit(owned: OwnedUnit, army: AllyArmyInput): void {
     const def = BEAST_DEFS[owned.defId];
+    if (!def) return;
+    const free = findNearestFreeHex({ col: owned.col, row: Math.max(4, Math.min(7, owned.row)) }, this.isOccupied);
+    if (!free) return;
+
     const starIdx = owned.star - 1;
     let maxHp = def.hp[starIdx];
     let ad = def.ad[starIdx];
@@ -394,65 +380,335 @@ export class CombatSimulator {
     let crit = 0.15;
     let lifesteal = 0;
     let dodge = 0;
-    let dmgAmp = 0;
+    let dmgAmp = army.pactBonusRounds > 0 ? 0.25 : 0;
     let startMana = def.startMana;
-    let rangeTiles = def.range;
+    let maxMana = owned.star === 3 ? Math.round(def.maxMana * STAR3_MANA_DISCOUNT) : def.maxMana;
+    let bonusManaPerSec = 0;
+    let rangeHex = def.range;
 
-    // Origin passive bonuses
-    const jungleT = this.traitTier(side, 'jungle');
+    // Shared team trait passives
+    const jungleT = this.traitTier(0, 'jungle');
     if (jungleT === 1) { as *= 1.12; lifesteal += 0.06; }
     else if (jungleT === 2) { as *= 1.22; lifesteal += 0.12; }
     else if (jungleT === 3) { as *= 1.38; lifesteal += 0.2; }
 
-    const bflyT = this.traitTier(side, 'butterfly');
+    const bflyT = this.traitTier(0, 'butterfly');
     if (bflyT === 1) { dodge += 0.09; ap += 12; }
     else if (bflyT === 2) { dodge += 0.15; ap += 22; }
     else if (bflyT === 3) { dodge += 0.24; ap += 40; }
 
-    const oceanT = this.traitTier(side, 'ocean');
-    if (oceanT >= 2) { ap += oceanT >= 3 ? 34 : 22; }
+    const oceanT = this.traitTier(0, 'ocean');
+    if (oceanT >= 2) ap += oceanT >= 3 ? 34 : 22;
 
-    const skyT = this.traitTier(side, 'sky');
-    if (def.range >= 2 && skyT > 0) {
-      rangeTiles += skyT >= 3 ? 2 : 1;
-    }
+    const skyT = this.traitTier(0, 'sky');
+    if (def.range >= 2 && skyT > 0) rangeHex += skyT >= 3 ? 2 : 1;
 
-    const plainsT = this.traitTier(side, 'plains');
+    const plainsT = this.traitTier(0, 'plains');
     if (plainsT === 1) { armor += 15; mr += 15; }
     else if (plainsT === 2) { armor += 30; mr += 30; }
     else if (plainsT === 3) { armor += 50; mr += 50; }
 
-    const fireT = this.traitTier(side, 'fire');
+    const fireT = this.traitTier(0, 'fire');
     if (fireT === 1) { ad *= 1.08; ap += 10; }
     else if (fireT >= 2) { ad *= 1.22; ap += 22; }
 
-    const lightT = this.traitTier(side, 'lightning');
+    const lightT = this.traitTier(0, 'lightning');
     if (lightT === 1) crit += 0.22;
     else if (lightT === 2) crit += 0.38;
     else if (lightT === 3) crit += 0.56;
 
-    // Arena modifier blazing
-    if (this.arenaModifier === 'mod_blazing_arena') {
-      as *= 1.08;
-    }
+    if (this.arenaModifier === 'mod_blazing_arena') as *= 1.1;
 
     // Augments
-    if (this.hasAug(side, 'aug_s_sprout') && owned.star === 2) {
-      maxHp += 140;
-      ad += 12;
+    if (this.hasSideAug(army.side, 'aug_s_sprout') && owned.star === 2) {
+      maxHp += 180;
+      ad += 16;
     }
-    if (this.hasAug(side, 'aug_g_evolution') && def.hasEvolution && owned.star >= 2) {
+    if (this.hasSideAug(army.side, 'aug_g_evolution') && def.hasEvolution && owned.star >= 2) {
       as *= 1.18;
-      ap += 15;
+      ap += 18;
     }
-    if (this.hasAug(side, 'aug_d_legend') && def.cost >= 4) {
-      maxHp += 250;
+    if (this.hasSideAug(army.side, 'aug_g_colossus') && def.slotCost === 2) {
+      maxHp *= 1.22;
+      ad *= 1.18;
+      maxMana = Math.round(maxMana * 0.85);
+    }
+    if (this.hasSideAug(army.side, 'aug_d_legend') && def.cost >= 4) {
+      maxHp += 280;
       ap += 25;
       ad *= 1.2;
+    }
+    if (this.hasSideAug(army.side, 'aug_d_star_forge') && owned.star === 3) {
+      dmgAmp += 0.2;
+      as *= 1.2;
     }
 
     // Items
     let adPct = 0;
+    const itemFlags = this.applyItems(owned.items, (s) => {
+      if (s.ad) ad += s.ad;
+      if (s.hp) maxHp += s.hp;
+      if (s.as) as *= 1 + s.as;
+      if (s.ap) ap += s.ap;
+      if (s.crit) crit += s.crit;
+      if (s.armor) armor += s.armor;
+      if (s.mr) mr += s.mr;
+      if (s.lifesteal) lifesteal += s.lifesteal;
+      if (s.startMana) startMana += s.startMana;
+      if (s.adPct) adPct += s.adPct;
+      if (s.dmgAmp) dmgAmp += s.dmgAmp;
+    });
+    if (adPct > 0) ad *= 1 + adPct;
+
+    const shields: ShieldInstance[] = [];
+    if (plainsT > 0) {
+      const pct = plainsT === 1 ? 0.18 : plainsT === 2 ? 0.3 : 0.46;
+      shields.push({ amount: Math.round(maxHp * pct), remaining: 99 });
+    }
+    if (itemFlags.hasGlacierPlate) {
+      shields.push({ amount: Math.round(maxHp * 0.18), remaining: 8 });
+    }
+    // Vanguard frontline: rows 4..5
+    if (this.hasSideAug(army.side, 'aug_s_vanguard') && free.row <= 5) {
+      armor += 25;
+      mr += 25;
+      shields.push({ amount: Math.round(maxHp * 0.12), remaining: 10 });
+    }
+
+    // Special Elemental Hex tile buffs!
+    const eHex = this.elementalHexes.find((h) => h.col === free.col && h.row === free.row);
+    if (eHex) {
+      const boost = this.hasTeamAug('aug_s_hex_blessing') ? 1.25 : 1.0;
+      if (eHex.kind === 'ember') {
+        as *= 1 + 0.25 * boost;
+        lifesteal += 0.1 * boost;
+      } else if (eHex.kind === 'mana_well') {
+        startMana += Math.round(30 * boost);
+        bonusManaPerSec += 4 * boost;
+      } else if (eHex.kind === 'bastion') {
+        shields.push({ amount: Math.round(maxHp * 0.22 * boost), remaining: 16 });
+        armor += Math.round(25 * boost);
+        mr += Math.round(25 * boost);
+      }
+    }
+
+    const wp = hexToWorld(free.col, free.row);
+    const uid = `u_${army.side}_${owned.uid}`;
+    const finalMaxHp = Math.round(maxHp);
+    const finalAd = Math.round(ad);
+
+    const unit: SimUnit = {
+      uid,
+      team: 0,
+      ownerSide: army.side,
+      defId: def.id,
+      star: owned.star,
+      cost: def.cost,
+      slotCost: def.slotCost,
+      origin: def.origin,
+      element: def.element,
+      role: def.role,
+      isSummon: false,
+      isBoss: false,
+      col: free.col,
+      row: free.row,
+      x: wp.x,
+      z: wp.z,
+      fromX: wp.x,
+      fromZ: wp.z,
+      toX: wp.x,
+      toZ: wp.z,
+      moveProgress: 1,
+      stepDuration: def.role === 'assassin' ? 0.34 : 0.48,
+      yaw: PREP_YAW_ALLY,
+      hp: finalMaxHp,
+      maxHp: finalMaxHp,
+      baseAd: finalAd,
+      ad: finalAd,
+      ap,
+      armor,
+      mr,
+      rangeHex,
+      baseAs: as,
+      as,
+      crit: Math.min(1, crit),
+      lifesteal,
+      dodge: Math.min(0.65, dodge),
+      mana: Math.min(maxMana, startMana),
+      maxMana,
+      bonusManaPerSec,
+      dmgAmp,
+      items: [...owned.items],
+      shields,
+      status: {
+        ...emptyStatus(),
+        hasteTimer: owned.items.includes('item_seraph_wings') ? 5 : 0,
+        hastePct: owned.items.includes('item_seraph_wings') ? 0.25 : 0,
+      },
+      attackCooldown: this.rng.next() * 0.2,
+      attackCount: 0,
+      hitsTaken: 0,
+      animState: 0,
+      animTimer: 0,
+      alive: true,
+      phoenixUsed: false,
+      phoenixReviveTimer: 0,
+      cartoonReviveUsed: false,
+      cartoonReviveTimer: 0,
+      holyUsed: false,
+      bloodbladeShieldUsed: false,
+      frostveilFreezeUsed: false,
+      ragebladeStacks: 0,
+      sunfireTick: 1,
+      elderwoodTick: 2,
+      bossStompTimer: 99,
+      meter: {
+        uid,
+        defId: def.id,
+        star: owned.star,
+        team: 0,
+        ownerSide: army.side,
+        physical: 0,
+        magic: 0,
+        trueDmg: 0,
+        healing: 0,
+        shielded: shields.reduce((s, sh) => s + sh.amount, 0),
+        kills: 0,
+        isSummon: false,
+      },
+      targetUid: null,
+      ...itemFlags,
+    };
+
+    this.occupancy[free.row][free.col] = unit;
+    this.units.push(unit);
+  }
+
+  private spawnEnemyUnit(eu: EnemyWaveSpec['units'][number]): void {
+    const free = findNearestFreeHex({ col: eu.col, row: Math.max(0, Math.min(3, eu.row)) }, this.isOccupied);
+    if (!free) return;
+
+    const beastDef = BEAST_DEFS[eu.defId];
+    const pveDef = PVE_MONSTER_DEFS[eu.defId];
+    const starIdx = eu.star - 1;
+
+    let maxHp = beastDef ? beastDef.hp[starIdx] : (pveDef?.hp ?? 700) * (eu.star === 1 ? 1 : eu.star === 2 ? 1.8 : 3.0);
+    let ad = beastDef ? beastDef.ad[starIdx] : (pveDef?.ad ?? 50) * (eu.star === 1 ? 1 : eu.star === 2 ? 1.6 : 2.6);
+    maxHp *= eu.hpMult;
+    ad *= eu.adMult;
+    let ap = 100;
+    let armor = beastDef ? beastDef.armor : pveDef?.armor ?? 28;
+    let mr = beastDef ? beastDef.mr : pveDef?.mr ?? 25;
+    let as = beastDef ? beastDef.as : pveDef?.as ?? 0.68;
+    let crit = 0.12;
+    let lifesteal = 0;
+    let startMana = beastDef ? beastDef.startMana : 0;
+    const maxMana = beastDef
+      ? eu.star === 3
+        ? Math.round(beastDef.maxMana * STAR3_MANA_DISCOUNT)
+        : beastDef.maxMana
+      : 100;
+
+    const itemFlags = this.applyItems(eu.items, (s) => {
+      if (s.ad) ad += s.ad;
+      if (s.hp) maxHp += s.hp;
+      if (s.as) as *= 1 + s.as;
+      if (s.ap) ap += s.ap;
+      if (s.crit) crit += s.crit;
+      if (s.armor) armor += s.armor;
+      if (s.mr) mr += s.mr;
+      if (s.lifesteal) lifesteal += s.lifesteal;
+      if (s.startMana) startMana += s.startMana;
+    });
+
+    const wp = hexToWorld(free.col, free.row);
+    const finalMaxHp = Math.round(maxHp);
+    const finalAd = Math.round(ad);
+
+    const unit: SimUnit = {
+      uid: eu.uid,
+      team: 1,
+      ownerSide: 2,
+      defId: eu.defId,
+      star: eu.star,
+      cost: beastDef?.cost ?? (eu.isBoss ? 5 : 2),
+      slotCost: beastDef?.slotCost ?? pveDef?.slotCost ?? 1,
+      origin: beastDef?.origin ?? null,
+      element: beastDef?.element ?? pveDef?.element ?? 'fire',
+      role: beastDef?.role ?? (eu.isBoss ? 'fighter' : 'tank'),
+      isSummon: false,
+      isBoss: eu.isBoss,
+      col: free.col,
+      row: free.row,
+      x: wp.x,
+      z: wp.z,
+      fromX: wp.x,
+      fromZ: wp.z,
+      toX: wp.x,
+      toZ: wp.z,
+      moveProgress: 1,
+      stepDuration: eu.isBoss ? 0.58 : 0.5,
+      yaw: PREP_YAW_ENEMY,
+      hp: finalMaxHp,
+      maxHp: finalMaxHp,
+      baseAd: finalAd,
+      ad: finalAd,
+      ap,
+      armor,
+      mr,
+      rangeHex: beastDef?.range ?? pveDef?.range ?? 1,
+      baseAs: as,
+      as,
+      crit: Math.min(0.85, crit),
+      lifesteal,
+      dodge: 0,
+      mana: Math.min(maxMana, startMana),
+      maxMana,
+      bonusManaPerSec: 0,
+      dmgAmp: 0,
+      items: [...eu.items],
+      shields: [],
+      status: emptyStatus(),
+      attackCooldown: 0.25 + this.rng.next() * 0.25,
+      attackCount: 0,
+      hitsTaken: 0,
+      animState: 0,
+      animTimer: 0,
+      alive: true,
+      phoenixUsed: true,
+      phoenixReviveTimer: 0,
+      cartoonReviveUsed: true,
+      cartoonReviveTimer: 0,
+      holyUsed: false,
+      bloodbladeShieldUsed: false,
+      frostveilFreezeUsed: false,
+      ragebladeStacks: 0,
+      sunfireTick: 1,
+      elderwoodTick: 2,
+      bossStompTimer: eu.isBoss ? 5.0 : 99,
+      meter: {
+        uid: eu.uid,
+        defId: eu.defId,
+        star: eu.star,
+        team: 1,
+        ownerSide: 2,
+        physical: 0,
+        magic: 0,
+        trueDmg: 0,
+        healing: 0,
+        shielded: 0,
+        kills: 0,
+        isSummon: false,
+      },
+      targetUid: null,
+      ...itemFlags,
+    };
+
+    this.occupancy[free.row][free.col] = unit;
+    this.units.push(unit);
+  }
+
+  private applyItems(items: ItemId[], applyStat: (s: (typeof ITEM_DEFS)[ItemId]['stats']) => void) {
     let hasGlacierPlate = false;
     let hasSoulbane = false;
     let hasSunfire = false;
@@ -467,115 +723,26 @@ export class CombatSimulator {
     let hasYinYang = false;
     let frostveilCcImmune = false;
 
-    for (const itemId of owned.items) {
-      const it = ITEM_DEFS[itemId];
+    for (const id of items) {
+      const it = ITEM_DEFS[id];
       if (!it) continue;
-      if (it.stats.ad) ad += it.stats.ad;
-      if (it.stats.hp) maxHp += it.stats.hp;
-      if (it.stats.as) as *= 1 + it.stats.as;
-      if (it.stats.ap) ap += it.stats.ap;
-      if (it.stats.crit) crit += it.stats.crit;
-      if (it.stats.armor) armor += it.stats.armor;
-      if (it.stats.mr) mr += it.stats.mr;
-      if (it.stats.lifesteal) lifesteal += it.stats.lifesteal;
-      if (it.stats.startMana) startMana += it.stats.startMana;
-      if (it.stats.adPct) adPct += it.stats.adPct;
-      if (it.stats.dmgAmp) dmgAmp += it.stats.dmgAmp;
-
-      if (itemId === 'item_holy_glacier_plate') hasGlacierPlate = true;
-      if (itemId === 'item_soulbane_orb') hasSoulbane = true;
-      if (itemId === 'item_sunfire_aegis') hasSunfire = true;
-      if (itemId === 'item_elderwood_heart') hasElderwood = true;
-      if (itemId === 'item_magma_venom_staff') hasMagmaVenom = true;
-      if (itemId === 'item_tempest_scepter') hasTempest = true;
-      if (itemId === 'item_shadowvolt_daggers') hasShadowvolt = true;
-      if (itemId === 'item_revival_chalice') hasRevivalChalice = true;
-      if (itemId === 'item_static_buckler') hasStaticBuckler = true;
-      if (itemId === 'item_frostfire_blades') hasFrostfire = true;
-      if (itemId === 'item_storm_rageblade') hasRageblade = true;
-      if (itemId === 'item_yinyang_crown') hasYinYang = true;
-      if (itemId === 'item_frostveil_cloak') frostveilCcImmune = true;
+      applyStat(it.stats);
+      if (id === 'item_holy_glacier_plate') hasGlacierPlate = true;
+      if (id === 'item_soulbane_orb') hasSoulbane = true;
+      if (id === 'item_sunfire_aegis') hasSunfire = true;
+      if (id === 'item_elderwood_heart') hasElderwood = true;
+      if (id === 'item_magma_venom_staff') hasMagmaVenom = true;
+      if (id === 'item_tempest_scepter') hasTempest = true;
+      if (id === 'item_shadowvolt_daggers') hasShadowvolt = true;
+      if (id === 'item_revival_chalice') hasRevivalChalice = true;
+      if (id === 'item_static_buckler') hasStaticBuckler = true;
+      if (id === 'item_frostfire_blades') hasFrostfire = true;
+      if (id === 'item_storm_rageblade') hasRageblade = true;
+      if (id === 'item_yinyang_crown') hasYinYang = true;
+      if (id === 'item_frostveil_cloak') frostveilCcImmune = true;
     }
-    if (adPct > 0) ad *= 1 + adPct;
-
-    // Position: mirror P2 cleanly if col in 0..3
-    const col = side === 0 ? Math.min(3, Math.max(0, owned.col)) : owned.col >= 4 ? owned.col : 7 - owned.col;
-    const row = Math.min(BOARD_ROWS - 1, Math.max(0, owned.row));
-    const wp = boardToWorld(col, row);
-
-    const isFrontline = side === 0 ? col >= 2 : col <= 5;
-    const shields: ShieldInstance[] = [];
-
-    if (plainsT > 0) {
-      const pct = plainsT === 1 ? 0.18 : plainsT === 2 ? 0.3 : 0.46;
-      shields.push({ amount: Math.round(maxHp * pct), remaining: 99 });
-    }
-    if (hasGlacierPlate) {
-      shields.push({ amount: Math.round(maxHp * 0.18), remaining: 8 });
-    }
-    if (this.hasAug(side, 'aug_s_vanguard') && isFrontline) {
-      armor += 25;
-      mr += 25;
-      shields.push({ amount: Math.round(maxHp * 0.12), remaining: 10 });
-    }
-
-    const finalMaxHp = Math.round(maxHp);
-    const finalAd = Math.round(ad);
-    const uid = `u_${side}_${owned.uid}`;
 
     return {
-      uid,
-      side,
-      defId: def.id,
-      star: owned.star,
-      cost: def.cost,
-      origin: def.origin,
-      element: def.element,
-      role: def.role,
-      isSummon: false,
-      isBoss: false,
-      x: wp.x,
-      z: wp.z,
-      yaw: side === 0 ? Math.PI / 2 : -Math.PI / 2,
-      hp: finalMaxHp,
-      maxHp: finalMaxHp,
-      baseAd: finalAd,
-      ad: finalAd,
-      ap,
-      armor,
-      mr,
-      range: rangeTiles * TILE_SIZE + 0.35,
-      baseAs: as,
-      as,
-      crit: Math.min(1, crit),
-      lifesteal,
-      dodge: Math.min(0.65, dodge),
-      mana: Math.min(def.maxMana, startMana),
-      maxMana: def.maxMana,
-      dmgAmp,
-      moveSpeed: def.role === 'assassin' ? 3.8 : 2.6,
-      items: [...owned.items],
-      shields,
-      status: {
-        ...emptyStatus(),
-        hasteTimer: owned.items.includes('item_seraph_wings') ? 5 : 0,
-        hastePct: owned.items.includes('item_seraph_wings') ? 0.25 : 0,
-      },
-      attackCooldown: this.rng.next() * 0.25,
-      attackCount: 0,
-      hitsTaken: 0,
-      animState: 0,
-      animTimer: 0,
-      alive: true,
-      phoenixUsed: false,
-      phoenixReviveTimer: 0,
-      cartoonReviveUsed: false,
-      cartoonReviveTimer: 0,
-      holyUsed: false,
-      bloodbladeShieldUsed: false,
-      frostveilCcImmune,
-      frostveilFreezeUsed: false,
-      ragebladeStacks: 0,
       hasGlacierPlate,
       hasSoulbane,
       hasSunfire,
@@ -588,136 +755,54 @@ export class CombatSimulator {
       hasFrostfire,
       hasRageblade,
       hasYinYang,
-      sunfireTick: 1,
-      elderwoodTick: 2,
-      meter: {
-        uid,
-        defId: def.id,
-        star: owned.star,
-        side,
-        physical: 0,
-        magic: 0,
-        trueDmg: 0,
-        healing: 0,
-        shielded: shields.reduce((s, sh) => s + sh.amount, 0),
-        kills: 0,
-        isSummon: false,
-      },
-      targetUid: null,
-      gravityTimer: 0,
-      gravityX: 0,
-      gravityZ: 0,
+      frostveilCcImmune,
     };
   }
 
-  private spawnPveMonster(defId: string, col: number, row: number): SimUnit {
-    const def = PVE_MONSTER_DEFS[defId];
-    const wp = boardToWorld(col, row);
-    const uid = `pve_${this.uidSeq++}`;
-    return {
-      uid,
-      side: 1,
-      defId: def.id,
-      star: 1,
-      cost: def.isBoss ? 5 : 2,
-      origin: null,
-      element: def.element,
-      role: def.isBoss ? 'fighter' : 'tank',
-      isSummon: false,
-      isBoss: !!def.isBoss,
-      x: wp.x,
-      z: wp.z,
-      yaw: -Math.PI / 2,
-      hp: def.hp,
-      maxHp: def.hp,
-      baseAd: def.ad,
-      ad: def.ad,
-      ap: 100,
-      armor: def.armor,
-      mr: def.mr,
-      range: def.range * TILE_SIZE + 0.35,
-      baseAs: def.as,
-      as: def.as,
-      crit: 0.1,
-      lifesteal: 0,
-      dodge: 0,
-      mana: 0,
-      maxMana: 100,
-      dmgAmp: 0,
-      moveSpeed: 2.3,
-      items: [],
-      shields: [],
-      status: emptyStatus(),
-      attackCooldown: 0.4,
-      attackCount: 0,
-      hitsTaken: 0,
-      animState: 0,
-      animTimer: 0,
-      alive: true,
-      phoenixUsed: true,
-      phoenixReviveTimer: 0,
-      cartoonReviveUsed: true,
-      cartoonReviveTimer: 0,
-      holyUsed: true,
-      bloodbladeShieldUsed: true,
-      frostveilCcImmune: false,
-      frostveilFreezeUsed: true,
-      ragebladeStacks: 0,
-      hasGlacierPlate: false,
-      hasSoulbane: false,
-      hasSunfire: false,
-      hasElderwood: false,
-      hasMagmaVenom: false,
-      hasTempest: false,
-      hasShadowvolt: false,
-      hasRevivalChalice: false,
-      hasStaticBuckler: false,
-      hasFrostfire: false,
-      hasRageblade: false,
-      hasYinYang: false,
-      sunfireTick: 99,
-      elderwoodTick: 99,
-      meter: {
-        uid,
-        defId: def.id,
-        star: 1,
-        side: 1,
-        physical: 0,
-        magic: 0,
-        trueDmg: 0,
-        healing: 0,
-        shielded: 0,
-        kills: 0,
-        isSummon: false,
-      },
-      targetUid: null,
-      gravityTimer: 0,
-      gravityX: 0,
-      gravityZ: 0,
-    };
-  }
+  private spawnSummon(
+    team: 0 | 1,
+    ownerSide: 0 | 1 | 2,
+    summonId: string,
+    preferCol: number,
+    preferRow: number,
+    statScale = 1,
+    copyFrom?: SimUnit
+  ): SimUnit | null {
+    const free = findNearestFreeHex({ col: preferCol, row: preferRow }, this.isOccupied);
+    if (!free) return null;
 
-  private spawnSummon(side: Side, summonId: string, x: number, z: number, statScale = 1, copyFrom?: SimUnit): SimUnit {
     const def = SUMMON_DEFS[summonId];
-    const augMultHp = this.hasAug(side, 'aug_g_summoner') ? 1.35 : 1;
-    const augMultAd = this.hasAug(side, 'aug_g_summoner') ? 1.3 : 1;
+    const augMultHp = team === 0 && this.hasTeamAug('aug_g_summoner') ? 1.35 : 1;
+    const augMultAd = team === 0 && this.hasTeamAug('aug_g_summoner') ? 1.3 : 1;
     const maxHp = Math.round((copyFrom ? copyFrom.maxHp * statScale : def.hp) * augMultHp);
     const ad = Math.round((copyFrom ? copyFrom.ad * statScale : def.ad) * augMultAd);
-    const uid = `sum_${side}_${this.uidSeq++}`;
+    const wp = hexToWorld(free.col, free.row);
+    const uid = `sum_${team}_${this.uidSeq++}`;
+
     const u: SimUnit = {
       uid,
-      side,
+      team,
+      ownerSide,
       defId: def.id,
       star: 1,
       cost: 1,
+      slotCost: 1,
       origin: def.origin ?? null,
       element: def.element,
       role: 'fighter',
       isSummon: true,
       isBoss: false,
-      x: clampWorldX(x),
-      z: clampWorldZ(z),
-      yaw: side === 0 ? Math.PI / 2 : -Math.PI / 2,
+      col: free.col,
+      row: free.row,
+      x: wp.x,
+      z: wp.z,
+      fromX: wp.x,
+      fromZ: wp.z,
+      toX: wp.x,
+      toZ: wp.z,
+      moveProgress: 1,
+      stepDuration: 0.44,
+      yaw: team === 0 ? PREP_YAW_ALLY : PREP_YAW_ENEMY,
       hp: maxHp,
       maxHp,
       baseAd: ad,
@@ -725,7 +810,7 @@ export class CombatSimulator {
       ap: 100,
       armor: def.armor,
       mr: def.mr,
-      range: def.range * TILE_SIZE + 0.35,
+      rangeHex: def.range,
       baseAs: def.as,
       as: def.as,
       crit: 0.12,
@@ -733,8 +818,8 @@ export class CombatSimulator {
       dodge: 0,
       mana: 0,
       maxMana: 100,
+      bonusManaPerSec: 0,
       dmgAmp: 0,
-      moveSpeed: 3.0,
       items: [],
       shields: [],
       status: emptyStatus(),
@@ -767,11 +852,13 @@ export class CombatSimulator {
       hasYinYang: false,
       sunfireTick: 99,
       elderwoodTick: 99,
+      bossStompTimer: 99,
       meter: {
         uid,
         defId: def.id,
         star: 1,
-        side,
+        team,
+        ownerSide,
         physical: 0,
         magic: 0,
         trueDmg: 0,
@@ -781,396 +868,88 @@ export class CombatSimulator {
         isSummon: true,
       },
       targetUid: null,
-      gravityTimer: 0,
-      gravityX: 0,
-      gravityZ: 0,
     };
+
+    this.occupancy[free.row][free.col] = u;
     this.units.push(u);
     return u;
   }
 
-  private applyCombatStartTraits(side: Side): void {
-    const dir = side === 0 ? 1 : -1;
-    const baseX = side === 0 ? -3.0 : 3.0;
+  private applyCombatStartTraits(team: 0 | 1): void {
+    const baseRow = team === 0 ? 5 : 2;
+    const ownerSide: 0 | 1 | 2 = team === 0 ? 0 : 2;
 
-    // Ocean summons + Tidal Wave
-    const oceanT = this.traitTier(side, 'ocean');
+    const oceanT = this.traitTier(team, 'ocean');
     if (oceanT >= 2) {
       const n = oceanT >= 3 ? 2 : 1;
       for (let i = 0; i < n; i++) {
-        this.spawnSummon(side, 'summon_ray', baseX - dir * 1.4, (i === 0 ? -2 : 2));
+        this.spawnSummon(team, ownerSide, 'summon_ray', i === 0 ? 2 : 5, baseRow);
       }
     }
     if (oceanT >= 3) {
-      this.events.push({ type: 'trait_proc', side, traitId: 'ocean', label: 'SÓNG THẦN!', x: 0, z: 0 });
+      this.events.push({ type: 'trait_proc', team, traitId: 'ocean', label: 'SÓNG THẦN!', x: 0, z: 0 });
       for (const e of this.units) {
-        if (e.side !== side && e.alive) {
-          this.dealDamage(null, e, 160, 'magic', { element: 'ice' });
-          e.x = clampWorldX(e.x + dir * TILE_SIZE);
+        if (e.team !== team && e.alive) {
+          this.dealDamage(null, e, 180, 'magic', { element: 'ice' });
         }
       }
     }
 
-    // Jungle summons
-    const jungleT = this.traitTier(side, 'jungle');
+    const jungleT = this.traitTier(team, 'jungle');
     if (jungleT >= 2) {
       const n = jungleT >= 3 ? 2 : 1;
       for (let i = 0; i < n; i++) {
-        this.spawnSummon(side, 'summon_wolf', baseX, (i === 0 ? -2.8 : 2.8));
+        this.spawnSummon(team, ownerSide, 'summon_wolf', i === 0 ? 1 : 6, baseRow);
       }
     }
 
-    // Sky summon
-    const skyT = this.traitTier(side, 'sky');
+    const skyT = this.traitTier(team, 'sky');
     if (skyT >= 3) {
-      this.spawnSummon(side, 'summon_eagle', baseX - dir * 2.5, 0);
+      this.spawnSummon(team, ownerSide, 'summon_eagle', 3, team === 0 ? 7 : 0);
     }
 
-    // Plains summons
-    const plainsT = this.traitTier(side, 'plains');
+    const plainsT = this.traitTier(team, 'plains');
     if (plainsT >= 2) {
       const n = plainsT >= 3 ? 2 : 1;
       for (let i = 0; i < n; i++) {
-        const sheep = this.spawnSummon(side, 'summon_sheep', baseX + dir * 0.8, (i === 0 ? -1.4 : 1.4));
-        for (const e of this.units) {
-          if (e.side !== side && dist(e.x, e.z, sheep.x, sheep.z) <= 3.0) {
-            e.status.tauntTimer = 2.0;
-            e.status.tauntByUid = sheep.uid;
+        const sheep = this.spawnSummon(team, ownerSide, 'summon_sheep', i === 0 ? 3 : 4, team === 0 ? 4 : 3);
+        if (sheep) {
+          for (const e of this.units) {
+            if (e.team !== team && e.alive && hexDistance(e, sheep) <= 2) {
+              e.status.tauntTimer = 2.0;
+              e.status.tauntByUid = sheep.uid;
+            }
           }
         }
       }
     }
 
-    // Cartoon summons
-    const toonT = this.traitTier(side, 'cartoon');
+    const toonT = this.traitTier(team, 'cartoon');
     if (toonT > 0) {
       const strongToon = this.units
-        .filter((u) => u.side === side && u.origin === 'cartoon' && !u.isSummon)
+        .filter((u) => u.team === team && u.origin === 'cartoon' && !u.isSummon)
         .sort((a, b) => b.maxHp + b.ad * 10 - (a.maxHp + a.ad * 10))[0];
       const scale = toonT === 1 ? 0.52 : toonT === 2 ? 0.72 : 1.0;
       const n = toonT >= 3 ? 2 : 1;
       for (let i = 0; i < n; i++) {
-        this.spawnSummon(side, 'summon_toon_spino', baseX + dir * 0.3, i === 0 ? -0.9 : 1.2, scale, strongToon);
+        this.spawnSummon(team, ownerSide, 'summon_toon_spino', 3 + i, baseRow, scale, strongToon);
       }
     }
 
-    // Assassins leap toward enemy backline at start
+    // Assassins blink to a free hex behind enemy backline
     for (const u of this.units) {
-      if (u.side === side && u.role === 'assassin' && !u.isSummon) {
-        u.x = clampWorldX(side === 0 ? 4.4 : -4.4);
-      }
-    }
-  }
-
-  public getSpellCost(side: Side, spellId: SpellId): number {
-    const base = SPELL_DEFS[spellId].cost;
-    return this.hasAug(side, 'aug_g_spellmaster') ? Math.round(base * 0.8) : base;
-  }
-
-  public getSpellCooldown(side: Side, spellId: SpellId): number {
-    const base = SPELL_DEFS[spellId].cooldown;
-    return this.hasAug(side, 'aug_g_spellmaster') ? base * 0.8 : base;
-  }
-
-  public canCastSpell(side: Side, slot: SpellSlot): boolean {
-    if (this.finished) return false;
-    const spellId = this.sides[side].spells[slot];
-    if (!spellId) return false;
-    if (this.cooldowns[side][slot] > 0) return false;
-    return this.spirit[side] >= this.getSpellCost(side, spellId);
-  }
-
-  public getTelegraphs(): ActiveTelegraph[] {
-    return this.telegraphs;
-  }
-
-  public castSpell(side: Side, slot: SpellSlot, x: number, z: number, targetUid?: string): boolean {
-    if (!this.canCastSpell(side, slot)) return false;
-    const spellId = this.sides[side].spells[slot];
-    const def = SPELL_DEFS[spellId];
-    const cost = this.getSpellCost(side, spellId);
-    const cd = this.getSpellCooldown(side, spellId);
-
-    this.spirit[side] = Math.max(0, this.spirit[side] - cost);
-    this.cooldowns[side][slot] = cd;
-    this.spellsCast[side]++;
-
-    const wx = clampWorldX(x);
-    const wz = clampWorldZ(z);
-
-    if (slot === 'W') {
-      this.executeWSpell(side, spellId, wx, wz, targetUid);
-      return true;
-    }
-
-    // Q and E spawn telegraphs first
-    const dirX = side === 0 ? 1 : -1;
-    const dirZ = 0;
-    const tgId = `tg_${this.uidSeq++}`;
-    const tg: ActiveTelegraph = {
-      id: tgId,
-      side,
-      spellId,
-      shape: def.shape,
-      x: wx,
-      z: wz,
-      radius: def.radius,
-      length: def.length ?? def.radius * 2,
-      dirX,
-      dirZ,
-      remaining: def.delay,
-      duration: def.delay,
-      vfxKey: def.telegraphVfx ?? 'px2/telegraphs/aoe-circle-warn',
-    };
-    this.telegraphs.push(tg);
-    this.events.push({
-      type: 'spell_telegraph',
-      id: tgId,
-      side,
-      spellId,
-      x: wx,
-      z: wz,
-      shape: def.shape,
-      radius: def.radius,
-      delay: def.delay,
-      vfx: tg.vfxKey,
-    });
-    return true;
-  }
-
-  private awardPerfectParry(side: Side, x: number, z: number, spellCode: string): void {
-    this.perfectParries[side]++;
-    this.spirit[side] = Math.min(MAX_SPIRIT, this.spirit[side] + PERFECT_PARRY_SPIRIT);
-    this.events.push({
-      type: 'perfect_parry',
-      side,
-      x: round2(x),
-      z: round2(z),
-      bonusSpirit: PERFECT_PARRY_SPIRIT,
-      spellCode,
-    });
-  }
-
-  private executeWSpell(side: Side, spellId: SpellId, x: number, z: number, targetUid?: string): void {
-    const def = SPELL_DEFS[spellId];
-    this.events.push({
-      type: 'spell_impact',
-      side,
-      spellId,
-      x: round2(x),
-      z: round2(z),
-      radius: def.radius,
-      vfx: def.impactVfx,
-      color: def.color,
-      sfx: def.sfx,
-    });
-
-    if (spellId === 'spell_w_aegis') {
-      const r = def.radius * TILE_SIZE;
-      for (const u of this.units) {
-        if (u.side === side && u.alive && dist(u.x, u.z, x, z) <= r) {
-          const sh = Math.round(300 + u.maxHp * 0.08);
-          u.shields.push({ amount: sh, remaining: 3.0, fromQSpellGuard: true });
-          u.status.aegisParryWindow = 0.85;
-          u.meter.shielded += sh;
-          this.events.push({ type: 'damage_pop', x: round2(u.x), z: round2(u.z), amount: sh, kind: 'shield', crit: false, counter: false });
+      if (u.team === team && u.role === 'assassin' && !u.isSummon) {
+        const destRow = team === 0 ? 0 : 7;
+        const free = findNearestFreeHex({ col: u.col, row: destRow }, this.isOccupied);
+        if (free) {
+          this.claimHex(u, free.col, free.row);
+          const wp = hexToWorld(free.col, free.row);
+          u.x = wp.x; u.z = wp.z;
+          u.fromX = wp.x; u.fromZ = wp.z;
+          u.toX = wp.x; u.toZ = wp.z;
         }
       }
-    } else if (spellId === 'spell_w_cleanse') {
-      const r = def.radius * TILE_SIZE;
-      let parriedQ = false;
-      for (const u of this.units) {
-        if (u.side === side && u.alive && dist(u.x, u.z, x, z) <= r) {
-          if (u.status.cleanseDebuffFromQ && u.status.qDebuffTimer > 0) {
-            parriedQ = true;
-            u.status.cleanseDebuffFromQ = false;
-          }
-          u.status.stun = 0;
-          u.status.freeze = 0;
-          u.status.silence = 0;
-          u.status.blind = 0;
-          u.status.burnTimer = 0;
-          u.status.poisonTimer = 0;
-          u.status.poisonStacks = 0;
-          u.status.chillTimer = 0;
-          u.status.weakenTimer = 0;
-          u.status.grievousTimer = 0;
-          this.healUnit(u, 260); // 160 instant + HoT equivalent
-        }
-      }
-      if (parriedQ) this.awardPerfectParry(side, x, z, 'W2');
-    } else if (spellId === 'spell_w_rescue') {
-      let target = targetUid ? this.units.find((u) => u.uid === targetUid && u.side === side && u.alive) : undefined;
-      if (!target) {
-        target = this.units
-          .filter((u) => u.side === side && u.alive)
-          .sort((a, b) => dist(a.x, a.z, x, z) - dist(b.x, b.z, x, z))[0];
-      }
-      if (!target) return;
-      // Check if rescued out of an active enemy Q/E telegraph!
-      const enemySide: Side = side === 0 ? 1 : 0;
-      const inDanger = this.telegraphs.some(
-        (tg) =>
-          tg.side === enemySide &&
-          pointInShape(target!.x, target!.z, tg.x, tg.z, tg.shape, tg.radius, tg.length, tg.dirX, tg.dirZ)
-      );
-      const safeX = side === 0 ? -5.0 : 5.0;
-      target.x = safeX;
-      target.z = clampWorldZ(target.z + (this.rng.next() - 0.5) * 2.0);
-      target.mana = Math.min(target.maxMana, target.mana + 25);
-      target.status.untargetableTimer = 1.0;
-      target.shields.push({ amount: 220, remaining: 2.5, fromQSpellGuard: true });
-      this.healUnit(target, 340);
-      if (inDanger) this.awardPerfectParry(side, target.x, target.z, 'W3');
     }
-  }
-
-  private detonateTelegraph(tg: ActiveTelegraph): void {
-    const enemySide: Side = tg.side === 0 ? 1 : 0;
-
-    if (tg.spellId === 'boss_roar') {
-      this.events.push({
-        type: 'spell_impact',
-        side: tg.side,
-        spellId: 'boss_roar',
-        x: round2(tg.x),
-        z: round2(tg.z),
-        radius: tg.radius,
-        vfx: 'px2/impacts/shockwave-ring',
-        color: '#ef4444',
-        sfx: 'sfx_roar',
-      });
-      for (const u of this.units) {
-        if (u.side === enemySide && u.alive && pointInShape(u.x, u.z, tg.x, tg.z, tg.shape, tg.radius, tg.length, tg.dirX, tg.dirZ)) {
-          this.dealDamage(null, u, 210, 'magic', { fromTamerSpell: true });
-          this.applyCc(u, 'stun', 0.9);
-        }
-      }
-      return;
-    }
-
-    const isAftershock = tg.spellId === 'cataclysm_aftershock';
-    const baseSpellId: SpellId = tg.spellId === 'cataclysm_aftershock' ? 'spell_q_meteor' : tg.spellId;
-    const def = SPELL_DEFS[baseSpellId];
-    const isQ = def.slot === 'Q';
-    const augCataclysm = isQ && this.hasAug(tg.side, 'aug_d_cataclysm') && !isAftershock;
-    const dmgMult = isAftershock ? 0.5 : isQ && this.hasAug(tg.side, 'aug_d_cataclysm') ? 1.35 : 1.0;
-
-    this.events.push({
-      type: 'spell_impact',
-      side: tg.side,
-      spellId: tg.spellId,
-      x: round2(tg.x),
-      z: round2(tg.z),
-      radius: tg.radius,
-      vfx: def.impactVfx,
-      color: def.color,
-      sfx: def.sfx,
-    });
-
-    if (augCataclysm) {
-      this.telegraphs.push({
-        id: `tg_after_${this.uidSeq++}`,
-        side: tg.side,
-        spellId: 'cataclysm_aftershock',
-        shape: tg.shape,
-        x: tg.x,
-        z: tg.z,
-        radius: tg.radius * 0.9,
-        length: tg.length,
-        dirX: tg.dirX,
-        dirZ: tg.dirZ,
-        remaining: 0.5,
-        duration: 0.5,
-        vfxKey: 'px2/telegraphs/ground-crack-warn',
-      });
-    }
-
-    const targets = this.units.filter(
-      (u) =>
-        u.alive &&
-        u.side === (baseSpellId === 'spell_e_warhorn' ? tg.side : enemySide) &&
-        pointInShape(u.x, u.z, tg.x, tg.z, tg.shape, tg.radius, tg.length, tg.dirX, tg.dirZ)
-    );
-
-    if (baseSpellId === 'spell_q_meteor') {
-      for (const u of targets) {
-        const pct = u.isBoss ? 0.05 : 0.1;
-        const raw = (285 + u.maxHp * pct) * dmgMult;
-        this.applyTamerQDamage(tg, u, raw);
-        u.status.burnTimer = Math.max(u.status.burnTimer, 3.0);
-        u.status.burnDpsPct = Math.max(u.status.burnDpsPct, 0.025);
-        u.status.burnSourceSide = tg.side;
-        u.status.cleanseDebuffFromQ = true;
-        u.status.qDebuffTimer = 1.5;
-        this.applyCc(u, 'stun', 0.5);
-      }
-    } else if (baseSpellId === 'spell_q_blizzard') {
-      for (const u of targets) {
-        this.applyTamerQDamage(tg, u, 110 * dmgMult);
-        this.applyCc(u, 'freeze', 0.9);
-        u.status.chillTimer = Math.max(u.status.chillTimer, 2.5);
-        u.status.chillPct = Math.max(u.status.chillPct, 0.32);
-        u.status.cleanseDebuffFromQ = true;
-        u.status.qDebuffTimer = 1.5;
-      }
-    } else if (baseSpellId === 'spell_q_cross_thunder') {
-      for (const u of targets) {
-        // Strip 100% shields first — still check Aegis parry!
-        if (u.status.aegisParryWindow > 0 && !this.parryAwardedForTelegraph.has(tg.id)) {
-          this.parryAwardedForTelegraph.add(tg.id);
-          this.awardPerfectParry(u.side, u.x, u.z, 'W1');
-        }
-        u.shields = [];
-        this.applyTamerQDamage(tg, u, 245 * dmgMult);
-        this.applyCc(u, 'silence', 1.2);
-        u.status.cleanseDebuffFromQ = true;
-        u.status.qDebuffTimer = 1.5;
-      }
-    } else if (baseSpellId === 'spell_e_gravity') {
-      for (const u of targets) {
-        u.gravityTimer = 1.2;
-        u.gravityX = tg.x;
-        u.gravityZ = tg.z;
-        u.status.chillTimer = Math.max(u.status.chillTimer, 3.0);
-        u.status.chillPct = Math.max(u.status.chillPct, 0.35);
-        u.status.shredTimer = Math.max(u.status.shredTimer, 3.0);
-        u.status.shredPct = Math.max(u.status.shredPct, 0.2);
-      }
-    } else if (baseSpellId === 'spell_e_warhorn') {
-      for (const u of targets) {
-        u.status.hasteTimer = Math.max(u.status.hasteTimer, 4.5);
-        u.status.hastePct = Math.max(u.status.hastePct, 0.4);
-        u.status.powerUpTimer = Math.max(u.status.powerUpTimer, 4.5);
-        u.status.powerUpPct = Math.max(u.status.powerUpPct, 0.2);
-        u.mana = Math.min(u.maxMana, u.mana + 20);
-      }
-    } else if (baseSpellId === 'spell_e_curse_rift') {
-      this.zones.push({
-        side: tg.side,
-        kind: 'rift',
-        x: tg.x,
-        z: tg.z,
-        radius: tg.radius,
-        length: tg.length,
-        dirX: tg.dirX,
-        dirZ: tg.dirZ,
-        remaining: 4.5,
-        tickTimer: 0.2,
-        dps: 55,
-        sourceUid: 'tamer',
-      });
-    }
-  }
-
-  private applyTamerQDamage(tg: ActiveTelegraph, target: SimUnit, raw: number): void {
-    const guarded = target.shields.some((s) => s.fromQSpellGuard) || target.status.aegisParryWindow > 0;
-    const adjusted = guarded ? raw * 0.6 : raw;
-    if (guarded && !this.parryAwardedForTelegraph.has(tg.id)) {
-      this.parryAwardedForTelegraph.add(tg.id);
-      this.awardPerfectParry(target.side, target.x, target.z, 'W1');
-    }
-    this.dealDamage(null, target, adjusted, 'magic', { fromTamerSpell: true });
   }
 
   private applyCc(target: SimUnit, kind: 'stun' | 'freeze' | 'silence' | 'blind', dur: number): void {
@@ -1194,15 +973,18 @@ export class CombatSimulator {
     target.hp = Math.min(target.maxHp, target.hp + finalHeal);
     if (source) source.meter.healing += finalHeal;
     else target.meter.healing += finalHeal;
-    this.events.push({
-      type: 'damage_pop',
-      x: round2(target.x),
-      z: round2(target.z),
-      amount: finalHeal,
-      kind: 'heal',
-      crit: false,
-      counter: false,
-    });
+    if (finalHeal >= 25) {
+      this.events.push({
+        type: 'damage_pop',
+        targetUid: target.uid,
+        x: round2(target.x),
+        z: round2(target.z),
+        amount: finalHeal,
+        kind: 'heal',
+        crit: false,
+        counter: false,
+      });
+    }
   }
 
   private dealDamage(
@@ -1210,12 +992,7 @@ export class CombatSimulator {
     target: SimUnit,
     raw: number,
     kind: 'physical' | 'magic' | 'true',
-    opts: {
-      element?: ElementId;
-      isCrit?: boolean;
-      fromTamerSpell?: boolean;
-      isSkill?: boolean;
-    } = {}
+    opts: { element?: ElementId; isCrit?: boolean } = {}
   ): number {
     if (!target.alive) return 0;
 
@@ -1226,20 +1003,17 @@ export class CombatSimulator {
       if (attacker.status.polymorphTimer > 0) dmg *= 0.7;
     }
 
-    const attackerSide = attacker?.side;
-    const shadowT = attackerSide !== undefined ? this.traitTier(attackerSide, 'shadow') : 0;
+    const attackerTeam = attacker?.team;
+    const shadowT = attackerTeam !== undefined ? this.traitTier(attackerTeam, 'shadow') : 0;
     let penPct = shadowT === 1 ? 0.22 : shadowT === 2 ? 0.38 : shadowT === 3 ? 0.54 : 0;
     if (attacker?.hasSoulbane && kind === 'magic') penPct = Math.min(0.8, penPct + 0.25);
 
-    // Butterfly melee dmg reduction
     let dmgTakenMult = 1;
-    const bflyDefT = this.traitTier(target.side, 'butterfly');
-    if (bflyDefT >= 2 && attacker && attacker.range <= TILE_SIZE * 1.6) {
+    const bflyDefT = this.traitTier(target.team, 'butterfly');
+    if (bflyDefT >= 2 && attacker && attacker.rangeHex <= 1) {
       dmgTakenMult *= bflyDefT >= 3 ? 0.75 : 0.85;
     }
-    if (target.hasYinYang && target.hp > target.maxHp * 0.5) {
-      dmgTakenMult *= 0.9;
-    }
+    if (target.hasYinYang && target.hp > target.maxHp * 0.5) dmgTakenMult *= 0.9;
 
     const { finalDamage, counterApplied } = computeDamage({
       raw: dmg,
@@ -1255,11 +1029,9 @@ export class CombatSimulator {
       dmgAmp: attacker?.dmgAmp,
       dmgTakenMult,
       targetHasGlacierPlate: target.hasGlacierPlate,
-      fromTamerSpell: opts.fromTamerSpell,
     });
 
     let remaining = finalDamage;
-    // Absorb with shields
     for (let i = target.shields.length - 1; i >= 0 && remaining > 0; i--) {
       const sh = target.shields[i];
       if (sh.amount >= remaining) {
@@ -1276,7 +1048,6 @@ export class CombatSimulator {
       target.mana = Math.min(target.maxMana, target.mana + calcManaOnDamage(remaining, target.maxHp));
     }
 
-    // Track meter
     if (attacker) {
       if (kind === 'physical') attacker.meter.physical += finalDamage;
       else if (kind === 'magic') attacker.meter.magic += finalDamage;
@@ -1288,12 +1059,12 @@ export class CombatSimulator {
       }
     }
 
-    // Damage pop (skip tiny DoT spam rounding noise)
-    if (finalDamage >= 12) {
+    if (finalDamage >= 16) {
       this.events.push({
         type: 'damage_pop',
-        x: round2(target.x + (this.rng.next() - 0.5) * 0.4),
-        z: round2(target.z + (this.rng.next() - 0.5) * 0.3),
+        targetUid: target.uid,
+        x: round2(target.x + (this.rng.next() - 0.5) * 0.3),
+        z: round2(target.z + (this.rng.next() - 0.5) * 0.25),
         amount: finalDamage,
         kind,
         crit: !!opts.isCrit,
@@ -1301,73 +1072,70 @@ export class CombatSimulator {
       });
     }
 
-    // Holy Threshold (< 50% HP)
+    // Holy threshold (< 50% HP)
     if (target.alive && !target.holyUsed && target.element === 'holy' && target.hp > 0 && target.hp <= target.maxHp * 0.5) {
-      const ht = this.traitTier(target.side, 'holy');
+      const ht = this.traitTier(target.team, 'holy');
       if (ht > 0) {
         target.holyUsed = true;
         const pct = ht === 1 ? 0.35 : ht === 2 ? 0.52 : 0.72;
-        const shAmt = Math.round(target.maxHp * pct);
-        target.shields.push({ amount: shAmt, remaining: 6 });
-        target.status.stun = 0;
-        target.status.freeze = 0;
-        target.status.silence = 0;
+        target.shields.push({ amount: Math.round(target.maxHp * pct), remaining: 6 });
+        target.status.stun = 0; target.status.freeze = 0; target.status.silence = 0;
         target.status.powerUpTimer = 6;
         target.status.powerUpPct = ht === 1 ? 0.28 : ht === 2 ? 0.42 : 0.58;
       }
     }
 
-    // Bloodblade shield (< 40% HP)
     if (target.items.includes('item_tyrant_bloodblade') && !target.bloodbladeShieldUsed && target.hp > 0 && target.hp <= target.maxHp * 0.4) {
       target.bloodbladeShieldUsed = true;
       target.shields.push({ amount: 250, remaining: 6 });
     }
 
-    // Frostveil cloak (< 40% HP)
     if (target.items.includes('item_frostveil_cloak') && !target.frostveilFreezeUsed && target.hp > 0 && target.hp <= target.maxHp * 0.4) {
       target.frostveilFreezeUsed = true;
       const near = this.findNearestEnemy(target);
       if (near) this.applyCc(near, 'freeze', 1.2);
     }
 
-    // Butterfly 6 dodge-dash (< 40% HP)
-    if (target.origin === 'butterfly' && this.traitTier(target.side, 'butterfly') >= 3 && !target.status.dodgeOnceUsed && target.hp > 0 && target.hp <= target.maxHp * 0.4) {
+    if (target.origin === 'butterfly' && this.traitTier(target.team, 'butterfly') >= 3 && !target.status.dodgeOnceUsed && target.hp > 0 && target.hp <= target.maxHp * 0.4) {
       target.status.dodgeOnceUsed = true;
-      target.x = clampWorldX(target.side === 0 ? -4.8 : 4.8);
+      const safe = findNearestFreeHex({ col: target.col, row: target.team === 0 ? 7 : 0 }, this.isOccupied);
+      if (safe) {
+        this.claimHex(target, safe.col, safe.row);
+        const wp = hexToWorld(safe.col, safe.row);
+        target.x = wp.x; target.z = wp.z; target.fromX = wp.x; target.fromZ = wp.z; target.toX = wp.x; target.toZ = wp.z;
+        target.moveProgress = 1;
+      }
       target.status.untargetableTimer = 0.7;
     }
 
-    // Shadow execute
-    if (attacker && shadowT > 0 && target.hp > 0) {
+    if (attacker && shadowT > 0 && target.hp > 0 && !target.isBoss) {
       const execPct = shadowT === 1 ? 0.11 : shadowT === 2 ? 0.16 : 0.24;
-      if (target.hp <= target.maxHp * execPct && !target.isBoss) {
+      if (target.hp <= target.maxHp * execPct) {
         target.hp = 0;
         if (shadowT >= 2) this.healUnit(attacker, attacker.maxHp * (shadowT >= 3 ? 0.25 : 0.15), attacker);
         if (shadowT >= 3) attacker.mana = Math.min(attacker.maxMana, attacker.mana + 20);
       }
     }
 
-    // Handle death
     if (target.hp <= 0) {
       this.handleDeath(target, attacker);
     }
-
     return finalDamage;
   }
 
   private handleDeath(target: SimUnit, killer: SimUnit | null): void {
-    // Phoenix self-resurrect
+    this.releaseHex(target);
+
     if (!target.phoenixUsed && target.defId === 'sky_phoenix') {
       target.phoenixUsed = true;
       target.alive = false;
-      target.phoenixReviveTimer = 1.5;
+      target.phoenixReviveTimer = 1.4;
       target.animState = 5;
-      this.events.push({ type: 'trait_proc', side: target.side, traitId: 'sky', label: 'NIẾT BÀN!', x: round2(target.x), z: round2(target.z) });
+      this.events.push({ type: 'trait_proc', team: target.team, traitId: 'sky', label: 'NIẾT BÀN!', x: round2(target.x), z: round2(target.z) });
       return;
     }
 
-    // Cartoon 6 cheat death
-    if (!target.cartoonReviveUsed && target.origin === 'cartoon' && this.traitTier(target.side, 'cartoon') >= 3) {
+    if (!target.cartoonReviveUsed && target.origin === 'cartoon' && this.traitTier(target.team, 'cartoon') >= 3) {
       target.cartoonReviveUsed = true;
       target.alive = false;
       target.cartoonReviveTimer = 1.0;
@@ -1378,43 +1146,42 @@ export class CombatSimulator {
     target.alive = false;
     target.hp = 0;
     target.animState = 5;
-    this.events.push({ type: 'death', uid: target.uid, side: target.side, x: round2(target.x), z: round2(target.z), isSummon: target.isSummon });
-
-    // Spirit on ally death
-    if (!target.isSummon) {
-      this.spirit[target.side] = Math.min(MAX_SPIRIT, this.spirit[target.side] + SPIRIT_ON_ALLY_DEATH);
-    }
+    this.events.push({
+      type: 'death',
+      uid: target.uid,
+      team: target.team,
+      x: round2(target.x),
+      z: round2(target.z),
+      isSummon: target.isSummon,
+      isBoss: target.isBoss,
+    });
 
     if (killer) {
       killer.meter.kills++;
-      // Jungle 6 frenzy on kill
-      if (killer.origin === 'jungle' && this.traitTier(killer.side, 'jungle') >= 3) {
+      if (killer.origin === 'jungle' && this.traitTier(killer.team, 'jungle') >= 3) {
         killer.status.powerUpTimer = Math.max(killer.status.powerUpTimer, 4);
         killer.status.powerUpPct = Math.max(killer.status.powerUpPct, 0.25);
       }
-      // Fire 6 death explosion
-      if (this.traitTier(killer.side, 'fire') >= 3) {
+      if (this.traitTier(killer.team, 'fire') >= 3) {
         const boom = Math.round(target.maxHp * 0.18);
         for (const e of this.units) {
-          if (e.side !== killer.side && e.alive && dist(e.x, e.z, target.x, target.z) <= TILE_SIZE * 1.8) {
+          if (e.team !== killer.team && e.alive && hexDistance(e, target) <= 2) {
             this.dealDamage(killer, e, boom, 'magic', { element: 'fire' });
           }
         }
       }
     }
 
-    // Summoner augment heal on summon death
-    if (target.isSummon && this.hasAug(target.side, 'aug_g_summoner')) {
+    if (target.isSummon && target.team === 0 && this.hasTeamAug('aug_g_summoner')) {
       const ally = this.units
-        .filter((u) => u.side === target.side && u.alive)
-        .sort((a, b) => dist(a.x, a.z, target.x, target.z) - dist(b.x, b.z, target.x, target.z))[0];
-      if (ally) this.healUnit(ally, 120);
+        .filter((u) => u.team === 0 && u.alive)
+        .sort((a, b) => hexDistance(a, target) - hexDistance(b, target))[0];
+      if (ally) this.healUnit(ally, 140);
     }
 
-    // Holy 6 team heal on death
-    if (target.element === 'holy' && this.traitTier(target.side, 'holy') >= 3) {
+    if (target.element === 'holy' && this.traitTier(target.team, 'holy') >= 3) {
       for (const ally of this.units) {
-        if (ally.side === target.side && ally.alive) {
+        if (ally.team === target.team && ally.alive) {
           this.healUnit(ally, ally.maxHp * 0.25);
         }
       }
@@ -1422,7 +1189,6 @@ export class CombatSimulator {
   }
 
   private findNearestEnemy(unit: SimUnit): SimUnit | null {
-    // Check taunt
     if (unit.status.tauntTimer > 0 && unit.status.tauntByUid) {
       const t = this.units.find((u) => u.uid === unit.status.tauntByUid && u.alive);
       if (t) return t;
@@ -1431,9 +1197,9 @@ export class CombatSimulator {
     let best: SimUnit | null = null;
     let bestD = Infinity;
     for (const e of this.units) {
-      if (!e.alive || e.side === unit.side || e.status.untargetableTimer > 0) continue;
-      const d = dist(unit.x, unit.z, e.x, e.z);
-      if (d < bestD) {
+      if (!e.alive || e.team === unit.team || e.status.untargetableTimer > 0) continue;
+      const d = hexDistance(unit, e);
+      if (d < bestD || (d === bestD && best && e.hp < best.hp)) {
         bestD = d;
         best = e;
       }
@@ -1445,17 +1211,13 @@ export class CombatSimulator {
     attacker.attackCount++;
     attacker.animState = 2;
     attacker.animTimer = 0.25;
-    attacker.yaw = Math.atan2(target.x - attacker.x, target.z - attacker.z);
+    attacker.yaw = computeFacingYaw(attacker.x, attacker.z, target.x, target.z);
 
-    if (attacker.status.blind > 0 && this.rng.next() < 0.4) {
-      return;
-    }
-    if (target.dodge > 0 && this.rng.next() < target.dodge) {
-      return;
-    }
+    if (attacker.status.blind > 0 && this.rng.next() < 0.4) return;
+    if (target.dodge > 0 && this.rng.next() < target.dodge) return;
 
     const beastDef = BEAST_DEFS[attacker.defId];
-    const ranged = attacker.range > TILE_SIZE * 1.6;
+    const ranged = attacker.rangeHex >= 2;
     this.events.push({
       type: 'attack',
       fromUid: attacker.uid,
@@ -1474,52 +1236,44 @@ export class CombatSimulator {
     attacker.mana = Math.min(attacker.maxMana, attacker.mana + calcManaOnAttack());
 
     // Sky double attack
-    const skyT = this.traitTier(attacker.side, 'sky');
+    const skyT = this.traitTier(attacker.team, 'sky');
     if (skyT > 0 && attacker.origin === 'sky') {
-      const dblChance = skyT === 1 ? 0.17 : skyT === 2 ? 0.32 : 0.48;
-      if (this.rng.next() < dblChance && target.alive) {
+      const dbl = skyT === 1 ? 0.17 : skyT === 2 ? 0.32 : 0.48;
+      if (this.rng.next() < dbl && target.alive) {
         this.dealDamage(attacker, target, attacker.ad * 0.7, 'physical', { isCrit: this.rng.next() < attacker.crit });
       }
       if (skyT >= 2 && attacker.attackCount % 4 === 0 && target.alive) {
-        this.dealDamage(attacker, target, 90, 'magic', { element: 'lightning' });
+        this.dealDamage(attacker, target, 100, 'magic', { element: 'lightning' });
       }
     }
 
-    // Rageblade stack
-    if (attacker.hasRageblade && attacker.ragebladeStacks < 10) {
-      attacker.ragebladeStacks++;
-    }
+    if (attacker.hasRageblade && attacker.ragebladeStacks < 10) attacker.ragebladeStacks++;
 
-    // Shadowvolt daggers
     if (isCrit && attacker.hasShadowvolt && target.alive) {
       target.status.shredTimer = Math.max(target.status.shredTimer, 3);
       target.status.shredPct = Math.max(target.status.shredPct, 0.15);
       attacker.mana = Math.min(attacker.maxMana, attacker.mana + 4);
     }
 
-    // Frostfire alternating
     if (attacker.hasFrostfire && target.alive) {
       if (attacker.attackCount % 2 === 1) {
         target.status.burnTimer = Math.max(target.status.burnTimer, 3);
         target.status.burnDpsPct = Math.max(target.status.burnDpsPct, 0.02);
-        target.status.burnSourceSide = attacker.side;
       } else {
         target.status.chillTimer = Math.max(target.status.chillTimer, 2);
         target.status.chillPct = Math.max(target.status.chillPct, 0.2);
       }
     }
 
-    // Element on-hit traits
-    const fireT = this.traitTier(attacker.side, 'fire');
+    const fireT = this.traitTier(attacker.team, 'fire');
     if (fireT > 0 && attacker.element === 'fire' && target.alive) {
       target.status.burnTimer = Math.max(target.status.burnTimer, 3.0);
       target.status.burnDpsPct = Math.max(target.status.burnDpsPct, fireT === 1 ? 0.036 : fireT === 2 ? 0.062 : 0.095);
-      target.status.burnSourceSide = attacker.side;
       target.status.grievousTimer = Math.max(target.status.grievousTimer, 3);
       target.status.grievousPct = Math.max(target.status.grievousPct, 0.3);
     }
 
-    const iceT = this.traitTier(attacker.side, 'ice');
+    const iceT = this.traitTier(attacker.team, 'ice');
     if (iceT > 0 && attacker.element === 'ice' && target.alive) {
       target.status.chillTimer = Math.max(target.status.chillTimer, 2);
       target.status.chillPct = Math.max(target.status.chillPct, iceT === 1 ? 0.18 : iceT === 2 ? 0.3 : 0.42);
@@ -1528,20 +1282,18 @@ export class CombatSimulator {
         if (target.status.freezeStacks >= 4) {
           target.status.freezeStacks = 0;
           this.applyCc(target, 'freeze', iceT >= 3 ? 1.6 : 1.2);
-          if (iceT >= 3) {
-            this.dealDamage(attacker, target, 180, 'true');
-          }
+          if (iceT >= 3) this.dealDamage(attacker, target, 180, 'true');
         }
       }
     }
 
-    const lightT = this.traitTier(attacker.side, 'lightning');
+    const lightT = this.traitTier(attacker.team, 'lightning');
     if (isCrit && lightT > 0 && target.alive) {
       const bounces = lightT === 1 ? 2 : lightT === 2 ? 3 : 5;
       const bounceDmg = lightT === 1 ? 78 : lightT === 2 ? 145 : 235;
       const others = this.units
-        .filter((e) => e.side !== attacker.side && e.alive && e.uid !== target.uid)
-        .sort((a, b) => dist(a.x, a.z, target.x, target.z) - dist(b.x, b.z, target.x, target.z))
+        .filter((e) => e.team !== attacker.team && e.alive && e.uid !== target.uid)
+        .sort((a, b) => hexDistance(a, target) - hexDistance(b, target))
         .slice(0, bounces);
       for (const o of others) {
         this.dealDamage(attacker, o, bounceDmg, 'magic', { element: 'lightning' });
@@ -1552,30 +1304,27 @@ export class CombatSimulator {
       }
     }
 
-    const poisonT = this.traitTier(attacker.side, 'poison');
+    const poisonT = this.traitTier(attacker.team, 'poison');
     if (poisonT > 0 && attacker.element === 'poison' && target.alive) {
       target.status.poisonTimer = Math.max(target.status.poisonTimer, 4);
       target.status.poisonStacks = Math.min(5, target.status.poisonStacks + 1);
       target.status.poisonDpsPerStack = poisonT === 1 ? 14 : poisonT === 2 ? 26 : 42;
-      target.status.poisonSourceSide = attacker.side;
       if (poisonT >= 2) {
         target.status.shredTimer = Math.max(target.status.shredTimer, 3);
         target.status.shredPct = Math.max(target.status.shredPct, poisonT >= 3 ? 0.32 : 0.18);
       }
     }
 
-    // Plains 6 thorns reflect
-    if (!ranged && target.alive && this.traitTier(target.side, 'plains') >= 3) {
+    if (!ranged && target.alive && this.traitTier(target.team, 'plains') >= 3) {
       this.dealDamage(target, attacker, attacker.ad * 0.22, 'magic', { element: 'holy' });
     }
 
-    // Static buckler reactive zap
     if (target.alive && target.hasStaticBuckler) {
       target.hitsTaken++;
       if (target.hitsTaken % 4 === 0) {
         const foes = this.units
-          .filter((e) => e.side !== target.side && e.alive)
-          .sort((a, b) => dist(a.x, a.z, target.x, target.z) - dist(b.x, b.z, target.x, target.z))
+          .filter((e) => e.team !== target.team && e.alive)
+          .sort((a, b) => hexDistance(a, target) - hexDistance(b, target))
           .slice(0, 3);
         for (const f of foes) {
           this.dealDamage(target, f, 95, 'magic', { element: 'lightning' });
@@ -1592,18 +1341,22 @@ export class CombatSimulator {
     caster.mana = 0;
     caster.animState = 3;
     caster.animTimer = 0.45;
-    this.spirit[caster.side] = Math.min(MAX_SPIRIT, this.spirit[caster.side] + SPIRIT_ON_SKILL);
+    caster.yaw = computeFacingYaw(caster.x, caster.z, target.x, target.z);
 
     const apMult = caster.ap / 100;
-    const starScale = caster.star === 1 ? 1 : caster.star === 2 ? 1.6 : 2.75;
-    const canCrit = caster.hasSoulbane;
-    const spellCrit = () => canCrit && this.rng.next() < caster.crit;
+    const starSkillMult = STAR_SKILL_MULT[caster.star]; // 1.0 / 1.9 / 3.8!
+    const giantBonus = def.slotCost === 2 ? 1 : 0;
+    const star3AoeBonus = caster.star === 3 ? 1 : 0;
+    const extraTargets = caster.star === 3 ? 2 : 0;
+    const ccMult = caster.star === 3 ? 1.4 : 1.0;
+    const spellCrit = () => caster.hasSoulbane && this.rng.next() < caster.crit;
 
     this.events.push({
       type: 'cast_skill',
       uid: caster.uid,
-      side: caster.side,
+      team: caster.team,
       defId: caster.defId,
+      star: caster.star,
       skillName: def.skillName,
       element: caster.element,
       vfx: def.vfx[0],
@@ -1613,24 +1366,22 @@ export class CombatSimulator {
       tz: round2(target.z),
     });
 
-    // Item skill hooks
     if (caster.hasRevivalChalice) {
       this.healUnit(caster, 160, caster);
       const lowAlly = this.units
-        .filter((u) => u.side === caster.side && u.alive && u.uid !== caster.uid)
+        .filter((u) => u.team === caster.team && u.alive && u.uid !== caster.uid)
         .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
       if (lowAlly) this.healUnit(lowAlly, 160, caster);
     }
     if (caster.hasTempest) {
       const foes = this.units
-        .filter((u) => u.side !== caster.side && u.alive)
-        .sort((a, b) => dist(a.x, a.z, caster.x, caster.z) - dist(b.x, b.z, caster.x, caster.z))
+        .filter((u) => u.team !== caster.team && u.alive)
+        .sort((a, b) => hexDistance(a, caster) - hexDistance(b, caster))
         .slice(0, 2);
       for (const f of foes) {
         this.dealDamage(caster, f, 110, 'magic', { element: 'lightning' });
         f.status.poisonTimer = Math.max(f.status.poisonTimer, 4);
         f.status.poisonStacks = Math.min(5, f.status.poisonStacks + 1);
-        f.status.poisonDpsPerStack = Math.max(f.status.poisonDpsPerStack, 14);
       }
     }
 
@@ -1642,21 +1393,21 @@ export class CombatSimulator {
       f.status.grievousPct = Math.max(f.status.grievousPct, 0.35);
     };
 
-    const aoeEnemies = (cx: number, cz: number, radiusTiles: number): SimUnit[] =>
-      this.units.filter((u) => u.side !== caster.side && u.alive && dist(u.x, u.z, cx, cz) <= radiusTiles * TILE_SIZE);
+    const aoeEnemies = (center: { col: number; row: number }, radiusHex: number): SimUnit[] =>
+      this.units.filter((u) => u.team !== caster.team && u.alive && hexDistance(u, center) <= radiusHex);
 
     const lowAllies = (n: number): SimUnit[] =>
       this.units
-        .filter((u) => u.side === caster.side && u.alive)
+        .filter((u) => u.team === caster.team && u.alive)
         .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)
         .slice(0, n);
 
-    // Execute tailored archetype/unit skill logic faithfully matching design.md
     switch (def.id) {
       case 'dino_trex': {
-        for (const f of aoeEnemies(caster.x, caster.z, 2.5)) {
-          this.applyCc(f, 'stun', 1.2);
-          this.dealDamage(caster, f, (460 + (caster.star - 1) * 320) * (caster.star === 3 ? 1.4 : 1) * apMult, 'magic', { isCrit: spellCrit() });
+        const radius = 2 + giantBonus + star3AoeBonus;
+        for (const f of aoeEnemies(caster, radius)) {
+          this.applyCc(f, 'stun', 1.2 * ccMult);
+          this.dealDamage(caster, f, 420 * starSkillMult * apMult, 'magic', { isCrit: spellCrit() });
           f.status.burnTimer = 4;
           f.status.burnDpsPct = Math.max(f.status.burnDpsPct, caster.star === 1 ? 0.06 : caster.star === 2 ? 0.08 : 0.12);
           applyMagma(f);
@@ -1664,11 +1415,20 @@ export class CombatSimulator {
         break;
       }
       case 'ocean_megalodon': {
-        for (const f of aoeEnemies(target.x, target.z, 2.2)) {
-          f.gravityTimer = 0.5;
-          f.gravityX = caster.x;
-          f.gravityZ = caster.z;
-          this.dealDamage(caster, f, 480 * starScale * apMult, 'magic', { isCrit: spellCrit() });
+        const radius = 2 + giantBonus + star3AoeBonus;
+        for (const f of aoeEnemies(target, radius)) {
+          // Pull 1 hex closer if an intermediate hex is free (never overlaps!)
+          if (hexDistance(f, caster) > 1) {
+            const bestNb = getHexNeighbors(f.col, f.row)
+              .filter((nb) => !this.isOccupied(nb.col, nb.row))
+              .sort((a, b) => hexDistance(a, caster) - hexDistance(b, caster))[0];
+            if (bestNb && hexDistance(bestNb, caster) < hexDistance(f, caster)) {
+              this.claimHex(f, bestNb.col, bestNb.row);
+              const wp = hexToWorld(bestNb.col, bestNb.row);
+              f.x = wp.x; f.z = wp.z; f.fromX = wp.x; f.fromZ = wp.z; f.toX = wp.x; f.toZ = wp.z; f.moveProgress = 1;
+            }
+          }
+          this.dealDamage(caster, f, 440 * starSkillMult * apMult, 'magic', { isCrit: spellCrit() });
           if (f.alive && !f.isBoss && f.hp <= f.maxHp * (caster.star === 1 ? 0.15 : caster.star === 2 ? 0.2 : 0.3)) {
             f.hp = 0;
             this.handleDeath(f, caster);
@@ -1678,117 +1438,126 @@ export class CombatSimulator {
         break;
       }
       case 'sky_phoenix': {
-        for (const f of aoeEnemies(target.x, target.z, 2.5)) {
-          this.dealDamage(caster, f, 420 * starScale * apMult, 'magic', { isCrit: spellCrit() });
+        const radius = 2 + giantBonus + star3AoeBonus;
+        for (const f of aoeEnemies(target, radius)) {
+          this.dealDamage(caster, f, 380 * starSkillMult * apMult, 'magic', { isCrit: spellCrit() });
           applyMagma(f);
         }
         for (const a of this.units) {
-          if (a.side === caster.side && a.alive && dist(a.x, a.z, target.x, target.z) <= 2.5 * TILE_SIZE) {
-            this.healUnit(a, 260 * starScale * apMult, caster);
+          if (a.team === caster.team && a.alive && hexDistance(a, target) <= radius) {
+            this.healUnit(a, 240 * starSkillMult * apMult, caster);
           }
         }
         break;
       }
       case 'plains_mammoth': {
-        caster.shields.push({ amount: Math.round(500 * starScale), remaining: 5 });
-        for (const f of aoeEnemies(caster.x, caster.z, 2.5)) {
-          this.dealDamage(caster, f, 360 * starScale * apMult, 'magic', { isCrit: spellCrit() });
-          this.applyCc(f, 'freeze', caster.star === 1 ? 1.6 : caster.star === 2 ? 2.2 : 3.2);
+        const radius = 2 + giantBonus + star3AoeBonus;
+        caster.shields.push({ amount: Math.round(480 * starSkillMult), remaining: 5 });
+        for (const f of aoeEnemies(caster, radius)) {
+          this.dealDamage(caster, f, 320 * starSkillMult * apMult, 'magic', { isCrit: spellCrit() });
+          this.applyCc(f, 'freeze', (caster.star === 1 ? 1.4 : caster.star === 2 ? 2.0 : 2.8) * (caster.star === 3 ? 1.15 : 1));
           applyMagma(f);
         }
         break;
       }
       case 'toon_trex': {
-        const scale = caster.star === 1 ? 0.65 : caster.star === 2 ? 0.9 : 1.4;
-        this.spawnSummon(caster.side, 'summon_toon_mosa', caster.x + (caster.side === 0 ? 1.2 : -1.2), caster.z, scale, caster);
-        const foes = this.units.filter((u) => u.side !== caster.side && u.alive).slice(0, 2 + caster.star);
+        const scale = caster.star === 1 ? 0.65 : caster.star === 2 ? 0.95 : 1.55;
+        this.spawnSummon(caster.team, caster.ownerSide, 'summon_toon_mosa', caster.col, caster.row, scale, caster);
+        const foes = this.units.filter((u) => u.team !== caster.team && u.alive).slice(0, 3 + extraTargets);
         for (const f of foes) {
-          this.dealDamage(caster, f, 360 * starScale * apMult, 'magic', { isCrit: spellCrit() });
-          f.status.polymorphTimer = 2.0;
+          this.dealDamage(caster, f, 320 * starSkillMult * apMult, 'magic', { isCrit: spellCrit() });
+          f.status.polymorphTimer = 2.0 * ccMult;
           applyMagma(f);
         }
         break;
       }
       default: {
-        // Role-based faithful skills with exact BeastDef numbers
         if (def.role === 'tank') {
-          const sh = Math.round((200 + def.cost * 30) * starScale);
-          caster.shields.push({ amount: sh, remaining: 4 });
+          const sh = Math.round((190 + def.cost * 30 + giantBonus * 140) * starSkillMult);
+          caster.shields.push({ amount: sh, remaining: 4.5 });
           caster.meter.shielded += sh;
           if (def.id === 'ocean_turtle') {
-            const ally = lowAllies(1)[0];
-            if (ally) ally.shields.push({ amount: sh, remaining: 4 });
+            for (const ally of lowAllies(1 + extraTargets)) {
+              ally.shields.push({ amount: sh, remaining: 4.5 });
+            }
           } else if (def.id === 'plains_goat') {
-            for (const f of aoeEnemies(caster.x, caster.z, 1.8)) {
-              f.status.tauntTimer = 2.5;
+            for (const f of aoeEnemies(caster, 1 + star3AoeBonus)) {
+              f.status.tauntTimer = 2.5 * ccMult;
               f.status.tauntByUid = caster.uid;
             }
           } else {
-            for (const f of aoeEnemies(caster.x, caster.z, 1.8)) {
-              this.dealDamage(caster, f, (120 + def.cost * 30) * starScale * apMult, 'magic', { isCrit: spellCrit() });
-              if (def.id === 'jungle_bear' || def.id === 'jungle_ape') this.applyCc(f, 'stun', 1.2);
-              if (def.id === 'plains_hippo') this.healUnit(caster, 140 * starScale, caster);
+            for (const f of aoeEnemies(caster, 1 + giantBonus + star3AoeBonus)) {
+              this.dealDamage(caster, f, (120 + def.cost * 30 + giantBonus * 80) * starSkillMult * apMult, 'magic', { isCrit: spellCrit() });
+              if (def.id === 'jungle_bear' || def.id === 'jungle_ape') this.applyCc(f, 'stun', 1.2 * ccMult);
+              if (def.id === 'plains_hippo') this.healUnit(caster, 150 * starSkillMult, caster);
               applyMagma(f);
             }
           }
         } else if (def.role === 'support') {
-          const targets = lowAllies(2);
-          for (const a of targets) {
-            this.healUnit(a, (120 + def.cost * 35) * starScale * apMult, caster);
+          const allies = lowAllies(2 + extraTargets);
+          for (const a of allies) {
+            this.healUnit(a, (120 + def.cost * 35 + giantBonus * 90) * starSkillMult * apMult, caster);
             if (def.id === 'bfly_swallow') {
-              a.status.hasteTimer = 3;
-              a.status.hastePct = 0.15;
+              a.status.hasteTimer = 3 * ccMult;
+              a.status.hastePct = caster.star === 3 ? 0.3 : 0.15;
             }
             if (def.id === 'toon_elephant') {
-              a.status.stun = 0;
-              a.status.poisonTimer = 0;
-              a.status.burnTimer = 0;
+              a.status.stun = 0; a.status.poisonTimer = 0; a.status.burnTimer = 0;
             }
           }
           if (def.id === 'bfly_luna') {
             const topMana = this.units
-              .filter((u) => u.side !== caster.side && u.alive)
-              .sort((a, b) => b.mana - a.mana)[0];
-            if (topMana) {
-              this.dealDamage(caster, topMana, 210 * starScale * apMult, 'magic', { isCrit: spellCrit() });
-              topMana.mana = Math.max(0, topMana.mana - (20 + caster.star * 8));
-              this.applyCc(topMana, 'silence', 2.0 + caster.star * 0.4);
+              .filter((u) => u.team !== caster.team && u.alive)
+              .sort((a, b) => b.mana - a.mana)
+              .slice(0, 1 + extraTargets);
+            for (const tm of topMana) {
+              this.dealDamage(caster, tm, 190 * starSkillMult * apMult, 'magic', { isCrit: spellCrit() });
+              tm.mana = Math.max(0, tm.mana - (20 + caster.star * 10));
+              this.applyCc(tm, 'silence', 2.0 * ccMult);
             }
           } else if (def.id !== 'bfly_swallow') {
-            for (const f of aoeEnemies(target.x, target.z, 1.8)) {
-              this.dealDamage(caster, f, (100 + def.cost * 25) * starScale * apMult, 'magic', { isCrit: spellCrit() });
+            for (const f of aoeEnemies(target, 1 + giantBonus + star3AoeBonus)) {
+              this.dealDamage(caster, f, (100 + def.cost * 25 + giantBonus * 60) * starSkillMult * apMult, 'magic', { isCrit: spellCrit() });
               applyMagma(f);
             }
           }
         } else if (def.role === 'assassin') {
-          const backTarget =
-            this.units
-              .filter((u) => u.side !== caster.side && u.alive)
-              .sort((a, b) => a.hp - b.hp)[0] ?? target;
-          caster.x = clampWorldX(backTarget.x + (caster.side === 0 ? 0.9 : -0.9));
-          caster.z = backTarget.z;
-          const mult = def.cost === 1 ? 1.7 : def.cost === 2 ? 2.1 : def.cost === 3 ? 2.4 : 2.9;
-          this.dealDamage(caster, backTarget, caster.ad * mult * (1 + (caster.star - 1) * 0.4), 'physical', { isCrit: true });
-          if (def.id === 'jungle_wolf') {
-            caster.status.lifestealBuffTimer = 3;
-            caster.status.lifestealBuffPct = 0.3;
-          } else if (def.id === 'ocean_orca') {
-            this.applyCc(backTarget, 'freeze', 1.5);
-            if (!backTarget.alive) caster.mana = Math.min(caster.maxMana, caster.mana + 30);
-          } else if (def.id === 'toon_raptor') {
-            backTarget.status.polymorphTimer = 2.5;
-          } else if (def.id === 'sky_raven') {
-            this.applyCc(backTarget, 'blind', 1.5);
-          } else if (def.id === 'jungle_tiger') {
-            this.applyCc(backTarget, 'stun', 0.6);
+          const targets = this.units
+            .filter((u) => u.team !== caster.team && u.alive)
+            .sort((a, b) => a.hp - b.hp)
+            .slice(0, 1 + (caster.star === 3 ? 1 : 0));
+          const primary = targets[0] ?? target;
+          const blinkHex = findNearestFreeHex({ col: primary.col, row: primary.row }, this.isOccupied);
+          if (blinkHex && hexDistance(blinkHex, primary) === 1) {
+            this.claimHex(caster, blinkHex.col, blinkHex.row);
+            const wp = hexToWorld(blinkHex.col, blinkHex.row);
+            caster.x = wp.x; caster.z = wp.z; caster.fromX = wp.x; caster.fromZ = wp.z; caster.toX = wp.x; caster.toZ = wp.z;
+            caster.moveProgress = 1;
+            caster.yaw = computeFacingYaw(caster.x, caster.z, primary.x, primary.z);
           }
-          applyMagma(backTarget);
+          for (const t of targets) {
+            this.dealDamage(caster, t, caster.ad * (1.7 + def.cost * 0.22) * (caster.star === 3 ? 1.5 : 1), 'physical', { isCrit: true });
+            if (def.id === 'jungle_wolf') {
+              caster.status.lifestealBuffTimer = 3 * ccMult;
+              caster.status.lifestealBuffPct = 0.3;
+            } else if (def.id === 'ocean_orca') {
+              this.applyCc(t, 'freeze', 1.5 * ccMult);
+              if (!t.alive) caster.mana = Math.min(caster.maxMana, caster.mana + 30);
+            } else if (def.id === 'toon_raptor') {
+              t.status.polymorphTimer = 2.5 * ccMult;
+            } else if (def.id === 'sky_raven') {
+              this.applyCc(t, 'blind', 1.5 * ccMult);
+            } else if (def.id === 'jungle_tiger') {
+              this.applyCc(t, 'stun', 0.6 * ccMult);
+            }
+            applyMagma(t);
+          }
         } else if (def.role === 'mage') {
-          const radius = def.cost >= 3 ? 2.0 : 1.5;
-          const dmgBase = (135 + def.cost * 35) * starScale * apMult;
-          for (const f of aoeEnemies(target.x, target.z, radius)) {
+          const radius = (def.cost >= 3 ? 2 : 1) + giantBonus + star3AoeBonus;
+          const dmgBase = (130 + def.cost * 34 + giantBonus * 90) * starSkillMult * apMult;
+          for (const f of aoeEnemies(target, radius)) {
             this.dealDamage(caster, f, dmgBase, 'magic', { isCrit: spellCrit() });
-            if (def.element === 'ice') this.applyCc(f, 'freeze', 1.0);
+            if (def.element === 'ice') this.applyCc(f, 'freeze', 1.0 * ccMult);
             if (def.element === 'poison') {
               f.status.poisonTimer = 4;
               f.status.poisonStacks = Math.min(5, f.status.poisonStacks + 2);
@@ -1798,36 +1567,36 @@ export class CombatSimulator {
           }
         } else {
           // fighter / marksman
-          const hits = def.id === 'plains_deer' || def.id === 'bfly_dragonfly' ? Math.min(4, 1 + caster.star) : 1;
-          const baseDmg = (def.role === 'fighter' ? caster.ad * 1.9 : caster.ad * 1.6) * (1 + (caster.star - 1) * 0.35);
-          if (hits > 1) {
+          const hitCount = (def.id === 'plains_deer' || def.id === 'bfly_dragonfly' ? 2 : 1) + extraTargets;
+          const baseDmg = (def.role === 'fighter' ? caster.ad * 1.9 : caster.ad * 1.65) * (caster.star === 3 ? 1.55 : caster.star === 2 ? 1.15 : 1);
+          if (hitCount > 1) {
             const foes = this.units
-              .filter((u) => u.side !== caster.side && u.alive)
-              .sort((a, b) => dist(b.x, b.z, caster.x, caster.z) - dist(a.x, a.z, caster.x, caster.z))
-              .slice(0, hits);
+              .filter((u) => u.team !== caster.team && u.alive)
+              .sort((a, b) => hexDistance(b, caster) - hexDistance(a, caster))
+              .slice(0, hitCount);
             for (const f of foes) {
-              this.dealDamage(caster, f, baseDmg * 0.72, 'magic', { isCrit: spellCrit() });
+              this.dealDamage(caster, f, baseDmg * 0.78, 'magic', { isCrit: spellCrit() });
               applyMagma(f);
             }
           } else {
-            for (const f of aoeEnemies(target.x, target.z, 1.5)) {
-              this.dealDamage(caster, f, baseDmg, def.role === 'fighter' ? 'physical' : 'magic', { isCrit: isCritDefault(def.id) || spellCrit() });
+            for (const f of aoeEnemies(target, 1 + giantBonus + star3AoeBonus)) {
+              this.dealDamage(caster, f, baseDmg, def.role === 'fighter' ? 'physical' : 'magic', {
+                isCrit: def.id === 'toon_zebra' || spellCrit(),
+              });
               applyMagma(f);
             }
-            if (def.id === 'dino_spino') {
-              target.status.shredTimer = 5;
-              target.status.shredPct = 0.25;
-              this.healUnit(caster, 90 * starScale, caster);
-            } else if (def.id === 'jungle_saber') {
-              caster.shields.push({ amount: Math.round(280 * starScale), remaining: 4 });
-              caster.status.hasteTimer = 4;
-              caster.status.hastePct = 0.35;
-            } else if (def.id === 'toon_zebra') {
-              caster.status.untargetableTimer = 0.6;
-            } else if (def.id === 'dino_ptera') {
-              const ally = lowAllies(1)[0];
-              if (ally) this.healUnit(ally, 120 * starScale, caster);
-            }
+          }
+          if (def.id === 'dino_spino') {
+            target.status.shredTimer = 5; target.status.shredPct = 0.25;
+            this.healUnit(caster, 110 * starSkillMult, caster);
+          } else if (def.id === 'jungle_saber') {
+            caster.shields.push({ amount: Math.round(280 * starSkillMult), remaining: 4 });
+            caster.status.hasteTimer = 4 * ccMult; caster.status.hastePct = 0.35;
+          } else if (def.id === 'toon_zebra') {
+            caster.status.untargetableTimer = 0.6;
+          } else if (def.id === 'dino_ptera') {
+            const ally = lowAllies(1)[0];
+            if (ally) this.healUnit(ally, 130 * starSkillMult, caster);
           }
         }
       }
@@ -1837,38 +1606,23 @@ export class CombatSimulator {
   public step(dt: number = TICK_DT): void {
     if (this.finished) return;
     this.t = round2(this.t + dt);
+    this.tickCount++;
     this.events = [];
 
-    // Overtime trigger
     if (!this.overtime && this.t >= this.overtimeStartSec) {
       this.overtime = true;
       this.events.push({ type: 'overtime', t: this.t });
     }
 
-    // Spirit energy regen + cooldown ticks
-    const spiritRate = this.overtime ? SPIRIT_PER_SEC_OVERTIME : SPIRIT_PER_SEC;
-    for (const s of [0, 1] as Side[]) {
-      let bonus = 0;
-      if (this.hasAug(s, 'aug_s_mana_flow')) bonus += 1.5;
-      if (this.arenaModifier === 'mod_spirit_spring') bonus += 2;
-      if (this.sides[s].pactBonusRounds > 0) bonus += 15;
-      this.spirit[s] = Math.min(MAX_SPIRIT, this.spirit[s] + (spiritRate + bonus) * dt);
-      for (const slot of ['Q', 'W', 'E'] as SpellSlot[]) {
-        this.cooldowns[s][slot] = Math.max(0, this.cooldowns[s][slot] - dt);
-      }
-    }
-
-    // Periodic Origin/Element timers
+    // Periodic trait timers
     this.oceanTick += dt;
     if (this.oceanTick >= 2.0) {
       this.oceanTick -= 2.0;
-      for (const s of [0, 1] as Side[]) {
-        const ot = this.traitTier(s, 'ocean');
+      for (const team of [0, 1] as const) {
+        const ot = this.traitTier(team, 'ocean');
         if (ot > 0) {
-          const manaGain = ot === 1 ? 6 : ot === 2 ? 11 : 18;
-          for (const u of this.units) {
-            if (u.side === s && u.alive) u.mana = Math.min(u.maxMana, u.mana + manaGain);
-          }
+          const mg = ot === 1 ? 6 : ot === 2 ? 11 : 18;
+          for (const u of this.units) if (u.team === team && u.alive) u.mana = Math.min(u.maxMana, u.mana + mg);
         }
       }
     }
@@ -1876,32 +1630,27 @@ export class CombatSimulator {
     this.poisonRegenTick += dt;
     if (this.poisonRegenTick >= 1.0) {
       this.poisonRegenTick -= 1.0;
-      for (const s of [0, 1] as Side[]) {
-        const pt = this.traitTier(s, 'poison');
+      for (const team of [0, 1] as const) {
+        const pt = this.traitTier(team, 'poison');
         if (pt > 0) {
           const pct = pt === 1 ? 0.025 : pt === 2 ? 0.045 : 0.075;
-          for (const u of this.units) {
-            if (u.side === s && u.alive) this.healUnit(u, u.maxHp * pct);
-          }
+          for (const u of this.units) if (u.team === team && u.alive) this.healUnit(u, u.maxHp * pct);
         }
       }
     }
 
-    // Dino roar at 4s and 12s
-    if (this.t >= 4.0) {
-      for (const s of [0, 1] as Side[]) {
-        if (this.dinoRoar4Done[s]) continue;
-        this.dinoRoar4Done[s] = true;
-        const dtier = this.traitTier(s, 'dino');
+    if (!this.dinoRoar4Done && this.t >= 4.0) {
+      this.dinoRoar4Done = true;
+      for (const team of [0, 1] as const) {
+        const dtier = this.traitTier(team, 'dino');
         if (dtier > 0) {
           const hpPct = dtier === 1 ? 0.125 : dtier === 2 ? 0.21 : 0.35;
           const adPct = dtier === 1 ? 0.13 : dtier === 2 ? 0.22 : 0.36;
-          this.events.push({ type: 'trait_proc', side: s, traitId: 'dino', label: 'GẦM TIỀN SỬ!', x: 0, z: 0 });
+          this.events.push({ type: 'trait_proc', team, traitId: 'dino', label: 'GẦM TIỀN SỬ!', x: 0, z: 0 });
           for (const u of this.units) {
-            if (u.side === s && u.alive) {
+            if (u.team === team && u.alive) {
               const addHp = Math.round(u.maxHp * hpPct);
-              u.maxHp += addHp;
-              u.hp += addHp;
+              u.maxHp += addHp; u.hp += addHp;
               u.ad = Math.round(u.ad * (1 + adPct));
               if (dtier >= 2) this.healUnit(u, u.maxHp * (dtier >= 3 ? 0.16 : 0.09));
             }
@@ -1909,17 +1658,15 @@ export class CombatSimulator {
         }
       }
     }
-    if (this.t >= 12.0) {
-      for (const s of [0, 1] as Side[]) {
-        if (this.dinoRoar12Done[s]) continue;
-        this.dinoRoar12Done[s] = true;
-        if (this.traitTier(s, 'dino') >= 3) {
+
+    if (!this.dinoRoar12Done && this.t >= 12.0) {
+      this.dinoRoar12Done = true;
+      for (const team of [0, 1] as const) {
+        if (this.traitTier(team, 'dino') >= 3) {
           for (const u of this.units) {
-            if (u.side === s && u.alive && u.origin === 'dino') {
+            if (u.team === team && u.alive && u.origin === 'dino') {
               for (const f of this.units) {
-                if (f.side !== s && f.alive && dist(f.x, f.z, u.x, u.z) <= TILE_SIZE * 1.8) {
-                  this.applyCc(f, 'stun', 1.4);
-                }
+                if (f.team !== team && f.alive && hexDistance(f, u) <= 2) this.applyCc(f, 'stun', 1.4);
               }
             }
           }
@@ -1927,13 +1674,12 @@ export class CombatSimulator {
       }
     }
 
-    // Cartoon 4+ pump every 5s
     this.cartoonPumpTick += dt;
     if (this.cartoonPumpTick >= 5.0) {
       this.cartoonPumpTick -= 5.0;
-      for (const s of [0, 1] as Side[]) {
-        if (this.traitTier(s, 'cartoon') >= 2) {
-          const ally = this.units.filter((u) => u.side === s && u.alive)[0];
+      for (const team of [0, 1] as const) {
+        if (this.traitTier(team, 'cartoon') >= 2) {
+          const ally = this.units.find((u) => u.team === team && u.alive);
           if (ally) {
             ally.status.powerUpTimer = Math.max(ally.status.powerUpTimer, 4);
             ally.status.powerUpPct = Math.max(ally.status.powerUpPct, 0.25);
@@ -1942,83 +1688,55 @@ export class CombatSimulator {
       }
     }
 
-    // PvE Boss Giganotosaurus telegraph roar
-    if (this.isPve) {
-      const boss = this.units.find((u) => u.isBoss && u.alive);
-      if (boss) {
-        this.bossRoarTimer -= dt;
-        if (this.bossRoarTimer <= 0) {
-          this.bossRoarTimer = 6.5;
-          const tgId = `tg_boss_${this.uidSeq++}`;
-          this.telegraphs.push({
-            id: tgId,
-            side: 1,
-            spellId: 'boss_roar',
-            shape: 'circle',
-            x: boss.x,
-            z: boss.z,
-            radius: 2.0,
-            length: 4.0,
-            dirX: -1,
-            dirZ: 0,
-            remaining: 1.0,
-            duration: 1.0,
-            vfxKey: 'px2/telegraphs/boss-roar-wave',
-          });
-        }
-      }
-    }
-
-    // Update telegraphs
-    for (let i = this.telegraphs.length - 1; i >= 0; i--) {
-      const tg = this.telegraphs[i];
-      tg.remaining -= dt;
-      if (tg.remaining <= 0) {
-        this.telegraphs.splice(i, 1);
-        this.detonateTelegraph(tg);
-      }
-    }
-
-    // Update persistent zones (Curse Rift)
-    for (let i = this.zones.length - 1; i >= 0; i--) {
-      const zn = this.zones[i];
-      zn.remaining -= dt;
-      zn.tickTimer -= dt;
-      if (zn.tickTimer <= 0) {
-        zn.tickTimer = 0.5;
+    // Update pending Boss Stomp AoE telegraphs
+    for (let i = this.bossStomps.length - 1; i >= 0; i--) {
+      const bs = this.bossStomps[i];
+      bs.remaining -= dt;
+      if (bs.remaining <= 0) {
+        this.bossStomps.splice(i, 1);
+        this.events.push({ type: 'boss_stomp_hit', x: round2(bs.x), z: round2(bs.z), radiusHex: bs.radiusHex });
         for (const u of this.units) {
-          if (u.side !== zn.side && u.alive && pointInShape(u.x, u.z, zn.x, zn.z, 'line', zn.radius, zn.length, 1, 0)) {
-            this.dealDamage(null, u, zn.dps * 0.5, 'magic', { fromTamerSpell: true });
-            u.status.weakenTimer = Math.max(u.status.weakenTimer, 0.7);
-            u.status.weakenPct = Math.max(u.status.weakenPct, 0.35);
-            u.status.grievousTimer = Math.max(u.status.grievousTimer, 0.7);
-            u.status.grievousPct = Math.max(u.status.grievousPct, 0.6);
+          if (u.team === 0 && u.alive && hexDistance(u, bs) <= bs.radiusHex) {
+            this.dealDamage(null, u, bs.damage, 'magic', { element: 'fire' });
+            this.applyCc(u, 'stun', 0.8);
           }
         }
       }
-      if (zn.remaining <= 0) this.zones.splice(i, 1);
     }
 
     // Update units
     for (const u of this.units) {
-      // Handle revives
       if (!u.alive) {
         if (u.phoenixReviveTimer > 0) {
           u.phoenixReviveTimer -= dt;
           if (u.phoenixReviveTimer <= 0) {
-            u.alive = true;
-            u.hp = Math.round(u.maxHp * (u.star === 1 ? 0.55 : u.star === 2 ? 0.75 : 1));
-            u.animState = 0;
+            const spot = findNearestFreeHex({ col: u.col, row: u.row }, this.isOccupied);
+            if (spot) {
+              this.claimHex(u, spot.col, spot.row);
+              const wp = hexToWorld(spot.col, spot.row);
+              u.x = wp.x; u.z = wp.z; u.fromX = wp.x; u.fromZ = wp.z; u.toX = wp.x; u.toZ = wp.z;
+              u.moveProgress = 1;
+              u.alive = true;
+              u.hp = Math.round(u.maxHp * (u.star === 1 ? 0.55 : u.star === 2 ? 0.75 : 1));
+              u.animState = 0;
+            }
           }
         } else if (u.cartoonReviveTimer > 0) {
           u.cartoonReviveTimer -= dt;
           if (u.cartoonReviveTimer <= 0) {
-            u.alive = true;
-            u.hp = Math.round(u.maxHp * 0.35);
-            u.animState = 0;
-            for (const f of this.units) {
-              if (f.side !== u.side && f.alive && dist(f.x, f.z, u.x, u.z) <= TILE_SIZE * 1.8) {
-                this.dealDamage(u, f, 280, 'magic', { element: u.element });
+            const spot = findNearestFreeHex({ col: u.col, row: u.row }, this.isOccupied);
+            if (spot) {
+              this.claimHex(u, spot.col, spot.row);
+              const wp = hexToWorld(spot.col, spot.row);
+              u.x = wp.x; u.z = wp.z; u.fromX = wp.x; u.fromZ = wp.z; u.toX = wp.x; u.toZ = wp.z;
+              u.moveProgress = 1;
+              u.alive = true;
+              u.hp = Math.round(u.maxHp * 0.35);
+              u.animState = 0;
+              for (const f of this.units) {
+                if (f.team !== u.team && f.alive && hexDistance(f, u) <= 2) {
+                  this.dealDamage(u, f, 280, 'magic', { element: u.element });
+                }
               }
             }
           }
@@ -2026,7 +1744,7 @@ export class CombatSimulator {
         continue;
       }
 
-      // Tick status durations
+      // Tick status timers
       const st = u.status;
       st.stun = Math.max(0, st.stun - dt);
       st.freeze = Math.max(0, st.freeze - dt);
@@ -2042,34 +1760,33 @@ export class CombatSimulator {
       st.polymorphTimer = Math.max(0, st.polymorphTimer - dt);
       st.untargetableTimer = Math.max(0, st.untargetableTimer - dt);
       st.lifestealBuffTimer = Math.max(0, st.lifestealBuffTimer - dt);
-      st.aegisParryWindow = Math.max(0, st.aegisParryWindow - dt);
-      st.qDebuffTimer = Math.max(0, st.qDebuffTimer - dt);
 
-      // Tick shields
+      if (u.bonusManaPerSec > 0) {
+        u.mana = Math.min(u.maxMana, u.mana + u.bonusManaPerSec * dt);
+      }
+
       for (let i = u.shields.length - 1; i >= 0; i--) {
         u.shields[i].remaining -= dt;
         if (u.shields[i].remaining <= 0) u.shields.splice(i, 1);
       }
 
-      // DoTs
       if (st.burnTimer > 0) {
         st.burnTimer -= dt;
-        this.dealDamage(null, u, u.maxHp * st.burnDpsPct * dt, 'true', { fromTamerSpell: true });
+        this.dealDamage(null, u, u.maxHp * st.burnDpsPct * dt, 'true');
         if (!u.alive) continue;
       }
       if (st.poisonTimer > 0 && st.poisonStacks > 0) {
         st.poisonTimer -= dt;
-        this.dealDamage(null, u, st.poisonStacks * st.poisonDpsPerStack * dt, 'magic', { fromTamerSpell: true });
+        this.dealDamage(null, u, st.poisonStacks * st.poisonDpsPerStack * dt, 'magic');
         if (!u.alive) continue;
       }
 
-      // Item passive ticks
       if (u.hasSunfire) {
         u.sunfireTick -= dt;
         if (u.sunfireTick <= 0) {
           u.sunfireTick = 1.0;
           const near = this.findNearestEnemy(u);
-          if (near && dist(near.x, near.z, u.x, u.z) <= TILE_SIZE * 2.2) {
+          if (near && hexDistance(near, u) <= 2) {
             this.dealDamage(u, near, near.maxHp * 0.03, 'magic', { element: 'fire' });
           }
         }
@@ -2082,16 +1799,22 @@ export class CombatSimulator {
         }
       }
 
-      // Gravity well pull
-      if (u.gravityTimer > 0) {
-        u.gravityTimer -= dt;
-        const dx = u.gravityX - u.x;
-        const dz = u.gravityZ - u.z;
-        const d = Math.hypot(dx, dz);
-        if (d > 0.2) {
-          const pull = Math.min(d, 3.6 * dt);
-          u.x = clampWorldX(u.x + (dx / d) * pull);
-          u.z = clampWorldZ(u.z + (dz / d) * pull);
+      // Boss stomp AoE ability
+      if (u.isBoss) {
+        u.bossStompTimer -= dt;
+        if (u.bossStompTimer <= 0) {
+          u.bossStompTimer = 6.5;
+          this.bossStomps.push({
+            x: u.x,
+            z: u.z,
+            col: u.col,
+            row: u.row,
+            radiusHex: 2,
+            remaining: 1.0,
+            damage: Math.round(u.ad * 1.45),
+            sourceUid: u.uid,
+          });
+          this.events.push({ type: 'boss_stomp_warn', x: round2(u.x), z: round2(u.z), radiusHex: 2, delay: 1.0 });
         }
       }
 
@@ -2100,7 +1823,17 @@ export class CombatSimulator {
         if (u.animTimer <= 0) u.animState = 0;
       }
 
-      // CC check
+      // Smoothly finish stepping into already-reserved destination hex
+      if (u.moveProgress < 1) {
+        const speedMult = this.overtime ? 1.55 : st.hasteTimer > 0 ? 1.25 : 1.0;
+        const slowMult = st.chillTimer > 0 ? 1 - st.chillPct * 0.45 : 1.0;
+        u.moveProgress = Math.min(1, u.moveProgress + (dt / u.stepDuration) * speedMult * slowMult);
+        u.x = u.fromX + (u.toX - u.fromX) * u.moveProgress;
+        u.z = u.fromZ + (u.toZ - u.fromZ) * u.moveProgress;
+        u.animState = 1;
+        continue;
+      }
+
       if (st.stun > 0 || st.freeze > 0) {
         u.animState = 4;
         continue;
@@ -2113,33 +1846,33 @@ export class CombatSimulator {
       }
       u.targetUid = target.uid;
 
-      const d = dist(u.x, u.z, target.x, target.z);
-      if (d > u.range) {
-        // Move toward target + soft separation so units never stack identically
-        const speedMult = this.overtime ? 1.6 : st.hasteTimer > 0 ? 1.25 : 1.0;
-        const slowMult = st.chillTimer > 0 ? 1 - st.chillPct * 0.5 : 1.0;
-        const stepLen = u.moveSpeed * speedMult * slowMult * dt;
-        let vx = (target.x - u.x) / Math.max(0.01, d);
-        let vz = (target.z - u.z) / Math.max(0.01, d);
-
-        for (const other of this.units) {
-          if (other === u || !other.alive) continue;
-          const odx = u.x - other.x;
-          const odz = u.z - other.z;
-          const od = Math.hypot(odx, odz);
-          if (od > 0.001 && od < 0.95) {
-            const push = (0.95 - od) * 0.9;
-            vx += (odx / od) * push;
-            vz += (odz / od) * push;
-          }
+      const dHex = hexDistance(u, target);
+      if (dHex > u.rangeHex) {
+        // BFS on 6-neighbor hex graph, reserving ONLY strictly empty hexes
+        const nextHex = findHexPathNextStep(
+          { col: u.col, row: u.row },
+          (c, r) => hexDistance({ col: c, row: r }, target) <= u.rangeHex,
+          (c, r) => this.occupancy[r][c] !== null,
+          { col: target.col, row: target.row }
+        );
+        if (nextHex && this.occupancy[nextHex.row][nextHex.col] === null) {
+          const dest = hexToWorld(nextHex.col, nextHex.row);
+          u.fromX = u.x;
+          u.fromZ = u.z;
+          u.toX = dest.x;
+          u.toZ = dest.z;
+          u.moveProgress = 0;
+          u.yaw = computeFacingYaw(u.x, u.z, dest.x, dest.z);
+          this.claimHex(u, nextHex.col, nextHex.row);
+          u.animState = 1;
+        } else {
+          // Wait in place facing target (strict 1-unit-per-hex!)
+          u.yaw = computeFacingYaw(u.x, u.z, target.x, target.z);
+          u.animState = 0;
         }
-        const vl = Math.hypot(vx, vz) || 1;
-        u.x = clampWorldX(u.x + (vx / vl) * stepLen);
-        u.z = clampWorldZ(u.z + (vz / vl) * stepLen);
-        u.yaw = Math.atan2(target.x - u.x, target.z - u.z);
-        u.animState = 1;
       } else {
-        // Attack or Cast
+        // Face target & attack or cast
+        u.yaw = computeFacingYaw(u.x, u.z, target.x, target.z);
         let effAs = u.baseAs;
         if (u.hasRageblade) effAs *= 1 + u.ragebladeStacks * 0.04;
         if (st.hasteTimer > 0) effAs *= 1 + st.hastePct;
@@ -2147,7 +1880,7 @@ export class CombatSimulator {
         if (this.overtime) effAs *= 2.0;
 
         u.attackCooldown -= dt;
-        if (u.mana >= u.maxMana && st.silence <= 0) {
+        if (u.mana >= u.maxMana && st.silence <= 0 && BEAST_DEFS[u.defId]) {
           this.castUnitSkill(u, target);
           u.attackCooldown = 1 / Math.max(0.35, effAs);
         } else if (u.attackCooldown <= 0) {
@@ -2157,43 +1890,38 @@ export class CombatSimulator {
       }
     }
 
-    // Check victory condition
-    const p1Alive = this.units.filter((u) => u.side === 0 && (u.alive || u.phoenixReviveTimer > 0 || u.cartoonReviveTimer > 0));
-    const p2Alive = this.units.filter((u) => u.side === 1 && (u.alive || u.phoenixReviveTimer > 0 || u.cartoonReviveTimer > 0));
+    const allyAlive = this.units.filter((u) => u.team === 0 && (u.alive || u.phoenixReviveTimer > 0 || u.cartoonReviveTimer > 0));
+    const enemyAlive = this.units.filter((u) => u.team === 1 && (u.alive || u.phoenixReviveTimer > 0 || u.cartoonReviveTimer > 0));
 
-    if (p1Alive.length === 0 || p2Alive.length === 0 || this.t >= COMBAT_MAX_SEC) {
-      this.finishCombat(p1Alive, p2Alive);
+    if (allyAlive.length === 0 || enemyAlive.length === 0 || this.t >= COMBAT_MAX_SEC) {
+      this.finishCombat(allyAlive, enemyAlive);
     }
   }
 
-  private finishCombat(p1Alive: SimUnit[], p2Alive: SimUnit[]): void {
+  private finishCombat(allyAlive: SimUnit[], enemyAlive: SimUnit[]): void {
     this.finished = true;
-    let winnerSide: Side | 'draw' = 'draw';
-    if (p1Alive.length > 0 && p2Alive.length === 0) winnerSide = 0;
-    else if (p2Alive.length > 0 && p1Alive.length === 0) winnerSide = 1;
-
-    const dmgFromP1 = p1Alive.reduce((s, u) => s + unitSurvivorDamage(u.cost, u.star, u.isSummon), 0);
-    const dmgFromP2 = p2Alive.reduce((s, u) => s + unitSurvivorDamage(u.cost, u.star, u.isSummon), 0);
+    let winnerSide: 0 | 1 | 'draw' = 'draw';
+    if (allyAlive.length > 0 && enemyAlive.length === 0) winnerSide = 0;
+    else if (enemyAlive.length > 0 && allyAlive.length === 0) winnerSide = 1;
 
     const bossUnit = this.units.find((u) => u.isBoss);
     this.result = {
       winnerSide,
       durationSec: this.t,
-      survivorsP1: p1Alive.length,
-      survivorsP2: p2Alive.length,
-      survivorDmgP1: dmgFromP1,
-      survivorDmgP2: dmgFromP2,
-      pveCleared: this.isPve ? p2Alive.length === 0 : undefined,
-      pveBossSlain: this.isPve && bossUnit ? !bossUnit.alive : false,
-      damageMeter: this.units.map((u) => ({ ...u.meter })).sort((a, b) => b.physical + b.magic + b.trueDmg - (a.physical + a.magic + a.trueDmg)),
-      perfectParries: [...this.perfectParries] as [number, number],
-      spellsCast: [...this.spellsCast] as [number, number],
+      survivingAllies: allyAlive.length,
+      survivingEnemies: enemyAlive.filter((u) => !u.isSummon).length,
+      bossAlive: Boolean(bossUnit && bossUnit.alive),
+      bossSlain: Boolean(bossUnit && !bossUnit.alive),
+      damageMeter: this.units
+        .filter((u) => !u.isSummon)
+        .map((u) => ({ ...u.meter }))
+        .sort((a, b) => b.physical + b.magic + b.trueDmg - (a.physical + a.magic + a.trueDmg)),
     };
 
     this.events.push({
       type: 'round_end',
       winnerSide,
-      damage: [dmgFromP2, dmgFromP1],
+      damageTaken: 0,
     });
   }
 
@@ -2216,9 +1944,12 @@ export class CombatSimulator {
 
       return [
         u.uid,
-        u.side,
+        u.team,
+        u.ownerSide,
         u.defId,
         u.star,
+        u.col,
+        u.row,
         round2(u.x),
         round2(u.z),
         round2(u.yaw),
@@ -2231,30 +1962,28 @@ export class CombatSimulator {
         flags,
         u.items,
         u.isSummon ? 1 : 0,
+        u.isBoss ? 1 : 0,
       ];
     });
 
+    const includeMeter = this.tickCount % 5 === 0 || this.finished;
+
     return {
       t: this.t,
+      level: this.level,
       overtime: this.overtime,
-      isPve: this.isPve,
-      spirit: [Math.round(this.spirit[0]), Math.round(this.spirit[1])],
-      cooldowns: [
-        { Q: round2(this.cooldowns[0].Q), W: round2(this.cooldowns[0].W), E: round2(this.cooldowns[0].E) },
-        { Q: round2(this.cooldowns[1].Q), W: round2(this.cooldowns[1].W), E: round2(this.cooldowns[1].E) },
-      ],
+      isBossLevel: this.isBossLevel,
       units: unitTuples,
-      telegraphs: this.telegraphs.map((t) => ({ ...t, remaining: round2(t.remaining) })),
       events: this.events,
-      damageMeter: this.units
-        .filter((u) => !u.isSummon)
-        .map((u) => ({ ...u.meter }))
-        .sort((a, b) => b.physical + b.magic + b.trueDmg - (a.physical + a.magic + a.trueDmg))
-        .slice(0, 14),
+      ...(includeMeter
+        ? {
+            damageMeter: this.units
+              .filter((u) => !u.isSummon)
+              .map((u) => ({ ...u.meter }))
+              .sort((a, b) => b.physical + b.magic + b.trueDmg - (a.physical + a.magic + a.trueDmg))
+              .slice(0, 14),
+          }
+        : {}),
     };
   }
-}
-
-function isCritDefault(defId: string): boolean {
-  return defId === 'toon_zebra';
 }

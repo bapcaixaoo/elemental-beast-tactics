@@ -3,7 +3,7 @@ import type { ElementId, OriginId } from '../constants.js';
 export type ArenaModifierId =
   | 'mod_balanced'
   | 'mod_forge'
-  | 'mod_spirit_spring'
+  | 'mod_elemental_nexus'
   | 'mod_evolution_pool'
   | 'mod_royal_vault'
   | 'mod_blazing_arena';
@@ -11,7 +11,7 @@ export type ArenaModifierId =
 export interface ArenaModifierDef {
   id: ArenaModifierId;
   name: string;
-  icon: string;
+  emote: string;
   color: string;
   skyTint: string;
   desc: string;
@@ -21,50 +21,50 @@ export const ARENA_MODIFIERS: Record<ArenaModifierId, ArenaModifierDef> = {
   mod_balanced: {
     id: 'mod_balanced',
     name: 'Thánh Địa Cân Bằng',
-    icon: '⚖️',
+    emote: 'emote_circle',
     color: '#38bdf8',
     skyTint: '#2563eb',
-    desc: 'Luật chơi chuẩn mực: Không có biến dị bổ sung.',
+    desc: 'Luật chuẩn mực: 3 Ô Nguyên Tố đặc biệt & Boss mỗi 5 Level.',
   },
   mod_forge: {
     id: 'mod_forge',
     name: 'Lò Rèn Cổ Đại',
-    icon: '🔥',
+    emote: 'emote_anger',
     color: '#f97316',
     skyTint: '#ea580c',
-    desc: 'Cả hai người chơi khởi đầu với thêm +1 Ấn Nguyên Tố ngẫu nhiên.',
+    desc: 'Mỗi người chơi khởi đầu với thêm +1 Ấn Nguyên Tố ngẫu nhiên.',
   },
-  mod_spirit_spring: {
-    id: 'mod_spirit_spring',
-    name: 'Suối Linh Lực',
-    icon: '💠',
+  mod_elemental_nexus: {
+    id: 'mod_elemental_nexus',
+    name: 'Mạch Nguyên Tố',
+    emote: 'emote_stars',
     color: '#22d3ee',
     skyTint: '#0891b2',
-    desc: 'Khởi đầu giao tranh +15 Linh Lực và tốc độ hồi Linh Lực +2/s.',
+    desc: 'Sinh thêm +2 Ô Nguyên Tố đặc biệt trên nửa sân phe Ta!',
   },
   mod_evolution_pool: {
     id: 'mod_evolution_pool',
     name: 'Hồ Tiến Hóa',
-    icon: '🧬',
+    emote: 'emote_star',
     color: '#4ade80',
     skyTint: '#16a34a',
-    desc: 'Cả hai nhận thêm 1 lượt Roll miễn phí mỗi đầu Round.',
+    desc: 'Nhận thêm 1 lượt Roll miễn phí mỗi đầu Level.',
   },
   mod_royal_vault: {
     id: 'mod_royal_vault',
     name: 'Kho Báu Hoàng Gia',
-    icon: '👑',
+    emote: 'emote_cash',
     color: '#facc15',
     skyTint: '#ca8a04',
-    desc: 'Cả hai khởi đầu với +4 Vàng để bứt tốc kinh tế sớm.',
+    desc: 'Mỗi người chơi khởi đầu với +5 Vàng để bứt tốc kinh tế sớm.',
   },
   mod_blazing_arena: {
     id: 'mod_blazing_arena',
     name: 'Đấu Trường Nhiệt Huyết',
-    icon: '⚡',
+    emote: 'emote_exclamations',
     color: '#f43f5e',
     skyTint: '#be123c',
-    desc: 'Cuồng Nộ Overtime kích hoạt sớm từ giây 19 và cả đội +8% Tốc Đánh.',
+    desc: 'Cuồng Nộ Overtime kích hoạt sớm từ giây 20 và cả đội +10% Tốc Đánh.',
   },
 };
 
@@ -87,7 +87,7 @@ export const STARTER_COMPS: StarterCompDef[] = [
     difficulty: 'Dễ',
     focusTraits: ['dino', 'fire'],
     coreBeasts: ['dino_raptor', 'dino_trike', 'dino_dilo', 'dino_ptera', 'dino_spino', 'dino_trex'],
-    summary: 'Gồng trâu tuyến đầu, giây 4 bùng nổ MaxHP/STVL rồi T-Rex dọn sân.',
+    summary: 'Gồng trâu tuyến đầu, giây 4 bùng nổ MaxHP/STVL rồi Cự Thú T-Rex 2 Slot dọn sân.',
     color: '#ef4444',
   },
   {
@@ -105,7 +105,7 @@ export const STARTER_COMPS: StarterCompDef[] = [
     difficulty: 'Trung bình',
     focusTraits: ['jungle', 'shadow'],
     coreBeasts: ['jungle_wolf', 'jungle_boar', 'jungle_bear', 'jungle_tiger', 'jungle_ape', 'jungle_saber'],
-    summary: 'Tốc đánh cao, hút máu mạnh, nhảy xuyên tuyến sau kết liễu carry.',
+    summary: 'Tốc đánh cao, hút máu mạnh, nhảy xuyên tuyến sau lục giác kết liễu carry.',
     color: '#10b981',
   },
   {
@@ -122,15 +122,16 @@ export const STARTER_COMPS: StarterCompDef[] = [
 export interface AchievementDef {
   id: string;
   name: string;
-  icon: string;
+  emote: string;
   desc: string;
 }
 
 export const SESSION_ACHIEVEMENTS: AchievementDef[] = [
-  { id: 'ach_first_3star', name: 'Đỉnh Cao Tiến Hóa', icon: '🌟', desc: 'Lần đầu hợp thể Linh Thú 3★ trong trận.' },
-  { id: 'ach_parry_master', name: 'Bậc Thầy Phản Đòn', icon: '🛡️', desc: 'Thực hiện thành công 2+ Phản Đòn Hoàn Hảo.' },
-  { id: 'ach_comeback', name: 'Lật Kèo Sinh Tử', icon: '🔥', desc: 'Giành chiến thắng khi từng rơi xuống <= 25 HP.' },
-  { id: 'ach_win_streak', name: 'Chuỗi Bất Bại', icon: '⚔️', desc: 'Đạt chuỗi thắng 4 Round liên tiếp.' },
-  { id: 'ach_boss_slayer', name: 'Sát Long Kho Báu', icon: '💎', desc: 'Hạ gục BOSS Giganotosaurus tại Round 11.' },
-  { id: 'ach_trait_6', name: 'Hội Tụ Cực Đại', icon: '👑', desc: 'Kích hoạt thành công mốc 6 của một Tộc hoặc Hệ.' },
+  { id: 'ach_first_3star', name: 'Đỉnh Cao Tinh Tú', emote: 'emote_stars', desc: 'Lần đầu hợp thể Linh Thú 3★ trong trận.' },
+  { id: 'ach_colossus_king', name: 'Chúa Tể Cự Thú', emote: 'emote_anger', desc: 'Triển khai từ 2 Cự Thú 2 Slot trở lên cùng lúc.' },
+  { id: 'ach_endless_20', name: 'Bất Khuất Vô Tận', emote: 'emote_star', desc: 'Vượt qua Level 20 trong chế độ Vô Hạn.' },
+  { id: 'ach_comeback', name: 'Lật Kèo Sinh Tử', emote: 'emote_heart', desc: 'Vượt qua thêm 3+ Level sau khi HP đội tụt xuống <= 25 HP.' },
+  { id: 'ach_win_streak', name: 'Chuỗi Bất Bại', emote: 'emote_exclamations', desc: 'Đạt chuỗi thắng 6 Level liên tiếp.' },
+  { id: 'ach_boss_slayer', name: 'Sát Thần Cự Boss', emote: 'emote_alert', desc: 'Hạ gục 3+ Boss Cự Thú (Level 5, 10, 15...).' },
+  { id: 'ach_trait_6', name: 'Hội Tụ Cực Đại', emote: 'emote_hearts', desc: 'Kích hoạt thành công mốc 6 của một Tộc hoặc Hệ.' },
 ];

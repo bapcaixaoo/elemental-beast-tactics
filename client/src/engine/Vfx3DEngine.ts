@@ -13,22 +13,90 @@ export interface VfxMeta {
   loop: boolean;
 }
 
+const UV_VERT = `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const UV_FRAG = `
+  uniform sampler2D uMap;
+  uniform vec2 uUvOffset;
+  uniform vec2 uUvRepeat;
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  varying vec2 vUv;
+  void main() {
+    vec2 suv = vUv * uUvRepeat + uUvOffset;
+    vec4 tex = texture2D(uMap, suv);
+    gl_FragColor = vec4(tex.rgb * uColor, tex.a * uOpacity);
+  }
+`;
+
+const BILLBOARD_VERT = `
+  varying vec2 vUv;
+  uniform float uScale;
+  void main() {
+    vUv = uv;
+    vec4 mvPos = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+    mvPos.xy += position.xy * uScale;
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+function makeUvShaderMat(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    vertexShader: UV_VERT,
+    fragmentShader: UV_FRAG,
+    uniforms: {
+      uMap: { value: null },
+      uUvOffset: { value: new THREE.Vector2(0, 0) },
+      uUvRepeat: { value: new THREE.Vector2(1, 1) },
+      uColor: { value: new THREE.Color(0xffffff) },
+      uOpacity: { value: 1.0 },
+    },
+  });
+}
+
+function makeBillboardShaderMat(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    vertexShader: BILLBOARD_VERT,
+    fragmentShader: UV_FRAG,
+    uniforms: {
+      uMap: { value: null },
+      uUvOffset: { value: new THREE.Vector2(0, 0) },
+      uUvRepeat: { value: new THREE.Vector2(1, 1) },
+      uColor: { value: new THREE.Color(0xffffff) },
+      uOpacity: { value: 1.0 },
+      uScale: { value: 1.0 },
+    },
+  });
+}
+
 interface DecalSlot {
   mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
+  mat: THREE.ShaderMaterial;
   active: boolean;
   key: string;
   age: number;
   duration: number;
   fps: number;
   loop: boolean;
-  baseScale: number;
-  followUid?: string;
 }
 
 interface PillarSlot {
   group: THREE.Group;
-  mat: THREE.MeshBasicMaterial;
+  mat: THREE.ShaderMaterial;
   active: boolean;
   key: string;
   age: number;
@@ -45,8 +113,8 @@ interface DomeSlot {
 }
 
 interface BillboardSlot {
-  sprite: THREE.Sprite;
-  mat: THREE.SpriteMaterial;
+  mesh: THREE.Mesh;
+  mat: THREE.ShaderMaterial;
   active: boolean;
   key: string;
   age: number;
@@ -59,7 +127,7 @@ interface BillboardSlot {
 
 interface ProjectileSlot {
   mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
+  mat: THREE.ShaderMaterial;
   trail: THREE.Mesh;
   trailMat: THREE.MeshBasicMaterial;
   active: boolean;
@@ -72,12 +140,14 @@ interface ProjectileSlot {
   tz: number;
 }
 
-/** Zero-GC 3D VFX Engine turning px_vfx1 & px_vfx2 sprite-sheets into crisp 3D decals, pillars, domes, projectiles & billboards */
+/**
+ * Zero-GC 3D VFX Engine using shared cached Textures + per-slot ShaderMaterial UV uniforms.
+ * Zero texture cloning, zero disposal, zero allocations inside gameplay loop!
+ */
 export class Vfx3DEngine {
   public readonly group = new THREE.Group();
   private manifest: Record<string, VfxMeta> = {};
   private textures = new Map<string, THREE.Texture>();
-  private loadingTex = new Map<string, THREE.Texture>();
   private texLoader = new THREE.TextureLoader();
 
   private decals: DecalSlot[] = [];
@@ -86,15 +156,17 @@ export class Vfx3DEngine {
   private billboards: BillboardSlot[] = [];
   private projectiles: ProjectileSlot[] = [];
 
-  // Shared geometries for zero GC
   private planeGeo = new THREE.PlaneGeometry(1, 1);
-  private cylGeo = new THREE.CylinderGeometry(0.45, 0.72, 3.6, 12, 1, true);
+  private billboardGeo = new THREE.PlaneGeometry(1, 1);
+  private cylGeo = new THREE.CylinderGeometry(0.42, 0.68, 3.2, 12, 1, true);
   private sphereGeo = new THREE.SphereGeometry(0.85, 12, 8);
-  private trailGeo = new THREE.PlaneGeometry(0.32, 1.35);
+  private trailGeo = new THREE.PlaneGeometry(0.28, 1.15);
+  private projGeo = new THREE.PlaneGeometry(0.85, 0.45);
 
   constructor() {
     this.planeGeo.rotateX(-Math.PI / 2);
     this.trailGeo.rotateX(-Math.PI / 2);
+    this.projGeo.rotateX(-Math.PI / 2);
     this.initPools();
   }
 
@@ -103,7 +175,7 @@ export class Vfx3DEngine {
       const res = await fetch('/assets/vfx/vfx-manifest.json');
       if (res.ok) this.manifest = (await res.json()) as Record<string, VfxMeta>;
     } catch {
-      // ignore
+      // ignore offline
     }
   }
 
@@ -112,7 +184,6 @@ export class Vfx3DEngine {
     if (!meta) return null;
     const cached = this.textures.get(key);
     if (cached) return cached;
-    if (this.loadingTex.has(key)) return this.loadingTex.get(key)!;
 
     const tex = this.texLoader.load(meta.path);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -121,77 +192,47 @@ export class Vfx3DEngine {
     tex.magFilter = THREE.NearestFilter;
     tex.wrapS = THREE.ClampToEdgeWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
-    tex.repeat.set(1 / meta.cols, 1 / meta.rows);
-    tex.offset.set(0, 1 - 1 / meta.rows);
     this.textures.set(key, tex);
-    this.loadingTex.set(key, tex);
     return tex;
   }
 
-  private cloneUvTexture(key: string): THREE.Texture | null {
-    const base = this.getTexture(key);
-    const meta = this.manifest[key];
-    if (!base || !meta) return null;
-    const t = base.clone();
-    t.needsUpdate = true;
-    t.repeat.set(1 / meta.cols, 1 / meta.rows);
-    t.offset.set(0, 1 - 1 / meta.rows);
-    return t;
-  }
-
-  private applyFrame(tex: THREE.Texture | null, key: string, frameIndex: number): void {
-    if (!tex) return;
-    const meta = this.manifest[key];
-    if (!meta) return;
+  private setMatFrame(mat: THREE.ShaderMaterial, meta: VfxMeta, frameIndex: number): void {
     const f = Math.max(0, Math.min(meta.frameCount - 1, frameIndex));
     const col = f % meta.cols;
-    const row = Math.floor(f / meta.cols);
-    tex.offset.set(col / meta.cols, 1 - (row + 1) / meta.rows);
+    const row = (f / meta.cols) | 0;
+    const uRep = mat.uniforms.uUvRepeat.value as THREE.Vector2;
+    const uOff = mat.uniforms.uUvOffset.value as THREE.Vector2;
+    uRep.set(1 / meta.cols, 1 / meta.rows);
+    uOff.set(col / meta.cols, 1 - (row + 1) / meta.rows);
   }
 
   private initPools(): void {
-    // 48 Ground Decals (telegraphs, auras, AoE rings)
     for (let i = 0; i < 48; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        transparent: true,
-        opacity: 0.9,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
-      });
+      const mat = makeUvShaderMat();
       const mesh = new THREE.Mesh(this.planeGeo, mat);
       mesh.visible = false;
-      mesh.position.y = 0.05;
+      mesh.position.y = 0.06;
       this.group.add(mesh);
-      this.decals.push({ mesh, mat, active: false, key: '', age: 0, duration: 1, fps: 14, loop: false, baseScale: 1 });
+      this.decals.push({ mesh, mat, active: false, key: '', age: 0, duration: 1, fps: 14, loop: false });
     }
 
-    // 24 3D Pillars (level-up, loot-beam, meteor-strike, lightning-strike)
     for (let i = 0; i < 24; i++) {
       const g = new THREE.Group();
-      const mat = new THREE.MeshBasicMaterial({
-        transparent: true,
-        opacity: 0.95,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
-      });
+      const mat = makeUvShaderMat();
       const cyl = new THREE.Mesh(this.cylGeo, mat);
-      cyl.position.y = 1.8;
+      cyl.position.y = 1.6;
       g.add(cyl);
       g.visible = false;
       this.group.add(g);
       this.pillars.push({ group: g, mat, active: false, key: '', age: 0, duration: 0.8, fps: 16 });
     }
 
-    // 16 translucent 3D Shield Domes
     for (let i = 0; i < 16; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color: 0xfde047,
         transparent: true,
         opacity: 0.28,
         depthWrite: false,
-        wireframe: false,
         blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
       });
@@ -201,19 +242,13 @@ export class Vfx3DEngine {
       this.domes.push({ mesh, mat, active: false, age: 0, duration: 1.0 });
     }
 
-    // 64 Camera-facing Billboards
     for (let i = 0; i < 64; i++) {
-      const mat = new THREE.SpriteMaterial({
-        transparent: true,
-        opacity: 1,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      });
-      const sprite = new THREE.Sprite(mat);
-      sprite.visible = false;
-      this.group.add(sprite);
+      const mat = makeBillboardShaderMat();
+      const mesh = new THREE.Mesh(this.billboardGeo, mat);
+      mesh.visible = false;
+      this.group.add(mesh);
       this.billboards.push({
-        sprite,
+        mesh,
         mat,
         active: false,
         key: '',
@@ -226,17 +261,9 @@ export class Vfx3DEngine {
       });
     }
 
-    // 32 Projectiles with TrailMesh
-    const projGeo = new THREE.PlaneGeometry(0.95, 0.5);
-    projGeo.rotateX(-Math.PI / 2);
     for (let i = 0; i < 32; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
-      });
-      const mesh = new THREE.Mesh(projGeo, mat);
+      const mat = makeUvShaderMat();
+      const mesh = new THREE.Mesh(this.projGeo, mat);
       mesh.visible = false;
 
       const trailMat = new THREE.MeshBasicMaterial({
@@ -269,14 +296,14 @@ export class Vfx3DEngine {
   }
 
   public spawnDecal(key: string, x: number, z: number, scale: number, duration: number, color = 0xffffff, loop = false): void {
-    const slot = this.decals.find((d) => !d.active) ?? this.decals[0];
     const meta = this.manifest[key];
-    if (!meta) return;
-    if (slot.mat.map) slot.mat.map.dispose();
-    slot.mat.map = this.cloneUvTexture(key);
-    slot.mat.color.setHex(color);
-    slot.mat.opacity = 0.9;
-    slot.mat.needsUpdate = true;
+    const tex = meta ? this.getTexture(key) : null;
+    if (!meta || !tex) return;
+    const slot = this.decals.find((d) => !d.active) ?? this.decals[0];
+    slot.mat.uniforms.uMap.value = tex;
+    (slot.mat.uniforms.uColor.value as THREE.Color).setHex(color);
+    slot.mat.uniforms.uOpacity.value = 0.9;
+    this.setMatFrame(slot.mat, meta, 0);
     slot.mesh.position.set(x, 0.06, z);
     slot.mesh.scale.set(scale, 1, scale);
     slot.mesh.visible = true;
@@ -286,18 +313,17 @@ export class Vfx3DEngine {
     slot.duration = duration;
     slot.fps = meta.fps;
     slot.loop = loop;
-    slot.baseScale = scale;
   }
 
   public spawnPillar(key: string, x: number, z: number, width: number, duration = 0.85, color = 0xffffff): void {
-    const slot = this.pillars.find((p) => !p.active) ?? this.pillars[0];
     const meta = this.manifest[key];
-    if (!meta) return;
-    if (slot.mat.map) slot.mat.map.dispose();
-    slot.mat.map = this.cloneUvTexture(key);
-    slot.mat.color.setHex(color);
-    slot.mat.opacity = 0.95;
-    slot.mat.needsUpdate = true;
+    const tex = meta ? this.getTexture(key) : null;
+    if (!meta || !tex) return;
+    const slot = this.pillars.find((p) => !p.active) ?? this.pillars[0];
+    slot.mat.uniforms.uMap.value = tex;
+    (slot.mat.uniforms.uColor.value as THREE.Color).setHex(color);
+    slot.mat.uniforms.uOpacity.value = 0.95;
+    this.setMatFrame(slot.mat, meta, 0);
     slot.group.position.set(x, 0, z);
     slot.group.scale.set(width, 1, width);
     slot.group.visible = true;
@@ -308,11 +334,11 @@ export class Vfx3DEngine {
     slot.fps = meta.fps;
   }
 
-  public spawnShieldDome(x: number, z: number, radius: number, color = 0xfde047, duration = 1.2): void {
+  public spawnShieldDome(x: number, z: number, radius: number, color = 0xfde047, duration = 1.0): void {
     const slot = this.domes.find((d) => !d.active) ?? this.domes[0];
     slot.mat.color.setHex(color);
-    slot.mat.opacity = 0.34;
-    slot.mesh.position.set(x, 0.9, z);
+    slot.mat.opacity = 0.3;
+    slot.mesh.position.set(x, 0.7, z);
     slot.mesh.scale.setScalar(radius);
     slot.mesh.visible = true;
     slot.active = true;
@@ -325,23 +351,23 @@ export class Vfx3DEngine {
     x: number,
     y: number,
     z: number,
-    startScale = 1.2,
-    endScale = 2.0,
-    duration = 0.55,
+    startScale = 1.0,
+    endScale = 1.8,
+    duration = 0.5,
     color = 0xffffff,
-    vy = 0.6
+    vy = 0.5
   ): void {
-    const slot = this.billboards.find((b) => !b.active) ?? this.billboards[0];
     const meta = this.manifest[key];
-    if (!meta) return;
-    if (slot.mat.map) slot.mat.map.dispose();
-    slot.mat.map = this.cloneUvTexture(key);
-    slot.mat.color.setHex(color);
-    slot.mat.opacity = 1;
-    slot.mat.needsUpdate = true;
-    slot.sprite.position.set(x, y, z);
-    slot.sprite.scale.setScalar(startScale);
-    slot.sprite.visible = true;
+    const tex = meta ? this.getTexture(key) : null;
+    if (!meta || !tex) return;
+    const slot = this.billboards.find((b) => !b.active) ?? this.billboards[0];
+    slot.mat.uniforms.uMap.value = tex;
+    (slot.mat.uniforms.uColor.value as THREE.Color).setHex(color);
+    slot.mat.uniforms.uOpacity.value = 1.0;
+    slot.mat.uniforms.uScale.value = startScale;
+    this.setMatFrame(slot.mat, meta, 0);
+    slot.mesh.position.set(x, y, z);
+    slot.mesh.visible = true;
     slot.active = true;
     slot.key = key;
     slot.age = 0;
@@ -352,14 +378,14 @@ export class Vfx3DEngine {
     slot.vy = vy;
   }
 
-  public spawnProjectile(key: string, sx: number, sz: number, tx: number, tz: number, color = 0xfbbf24, duration = 0.28): void {
-    const slot = this.projectiles.find((p) => !p.active) ?? this.projectiles[0];
+  public spawnProjectile(key: string, sx: number, sz: number, tx: number, tz: number, color = 0xfbbf24, duration = 0.25): void {
     const meta = this.manifest[key];
-    if (meta) {
-      if (slot.mat.map) slot.mat.map.dispose();
-      slot.mat.map = this.cloneUvTexture(key);
-      slot.mat.color.setHex(0xffffff);
-      slot.mat.needsUpdate = true;
+    const tex = meta ? this.getTexture(key) : null;
+    const slot = this.projectiles.find((p) => !p.active) ?? this.projectiles[0];
+    if (meta && tex) {
+      slot.mat.uniforms.uMap.value = tex;
+      (slot.mat.uniforms.uColor.value as THREE.Color).setHex(0xffffff);
+      this.setMatFrame(slot.mat, meta, 0);
     }
     slot.trailMat.color.setHex(color);
     slot.trailMat.opacity = 0.5;
@@ -376,7 +402,8 @@ export class Vfx3DEngine {
   }
 
   public update(dt: number): void {
-    for (const d of this.decals) {
+    for (let i = 0; i < this.decals.length; i++) {
+      const d = this.decals[i];
       if (!d.active) continue;
       d.age += dt;
       if (d.age >= d.duration) {
@@ -389,13 +416,13 @@ export class Vfx3DEngine {
         const idx = d.loop
           ? Math.floor(d.age * d.fps) % meta.frameCount
           : Math.min(meta.frameCount - 1, Math.floor((d.age / d.duration) * meta.frameCount));
-        this.applyFrame(d.mat.map, d.key, idx);
+        this.setMatFrame(d.mat, meta, idx);
       }
-      const fade = d.loop ? 1 : 1 - Math.pow(d.age / d.duration, 2);
-      d.mat.opacity = 0.9 * fade;
+      d.mat.uniforms.uOpacity.value = d.loop ? 0.85 : 0.9 * (1 - (d.age / d.duration) ** 2);
     }
 
-    for (const p of this.pillars) {
+    for (let i = 0; i < this.pillars.length; i++) {
+      const p = this.pillars[i];
       if (!p.active) continue;
       p.age += dt;
       if (p.age >= p.duration) {
@@ -406,13 +433,14 @@ export class Vfx3DEngine {
       const meta = this.manifest[p.key];
       if (meta) {
         const idx = Math.min(meta.frameCount - 1, Math.floor((p.age / p.duration) * meta.frameCount));
-        this.applyFrame(p.mat.map, p.key, idx);
+        this.setMatFrame(p.mat, meta, idx);
       }
-      p.group.rotation.y += dt * 1.8;
-      p.mat.opacity = 1 - p.age / p.duration;
+      p.group.rotation.y += dt * 1.9;
+      p.mat.uniforms.uOpacity.value = 1 - p.age / p.duration;
     }
 
-    for (const dm of this.domes) {
+    for (let i = 0; i < this.domes.length; i++) {
+      const dm = this.domes[i];
       if (!dm.active) continue;
       dm.age += dt;
       if (dm.age >= dm.duration) {
@@ -421,30 +449,30 @@ export class Vfx3DEngine {
         continue;
       }
       dm.mesh.rotation.y += dt * 1.4;
-      dm.mat.opacity = 0.35 * (1 - dm.age / dm.duration);
+      dm.mat.opacity = 0.3 * (1 - dm.age / dm.duration);
     }
 
-    for (const b of this.billboards) {
+    for (let i = 0; i < this.billboards.length; i++) {
+      const b = this.billboards[i];
       if (!b.active) continue;
       b.age += dt;
       if (b.age >= b.duration) {
         b.active = false;
-        b.sprite.visible = false;
+        b.mesh.visible = false;
         continue;
       }
       const t = b.age / b.duration;
       const meta = this.manifest[b.key];
       if (meta) {
-        const idx = Math.min(meta.frameCount - 1, Math.floor(t * meta.frameCount));
-        this.applyFrame(b.mat.map, b.key, idx);
+        this.setMatFrame(b.mat, meta, Math.min(meta.frameCount - 1, Math.floor(t * meta.frameCount)));
       }
-      b.sprite.position.y += b.vy * dt;
-      const sc = b.startScale + (b.endScale - b.startScale) * (1 - Math.pow(1 - t, 2));
-      b.sprite.scale.setScalar(sc);
-      b.mat.opacity = 1 - Math.pow(t, 2);
+      b.mesh.position.y += b.vy * dt;
+      b.mat.uniforms.uScale.value = b.startScale + (b.endScale - b.startScale) * (1 - (1 - t) * (1 - t));
+      b.mat.uniforms.uOpacity.value = 1 - t * t;
     }
 
-    for (const pr of this.projectiles) {
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const pr = this.projectiles[i];
       if (!pr.active) continue;
       pr.age += dt;
       if (pr.age >= pr.duration) {
@@ -456,20 +484,16 @@ export class Vfx3DEngine {
       const t = pr.age / pr.duration;
       const x = pr.sx + (pr.tx - pr.sx) * t;
       const z = pr.sz + (pr.tz - pr.sz) * t;
-      const arcY = 0.95 + Math.sin(t * Math.PI) * 0.45;
+      const arcY = 0.72 + Math.sin(t * Math.PI) * 0.42;
       const ang = Math.atan2(pr.tx - pr.sx, pr.tz - pr.sz);
 
       pr.mesh.position.set(x, arcY, z);
       pr.mesh.rotation.y = ang + Math.PI / 2;
       const meta = this.manifest[pr.key];
-      if (meta) {
-        this.applyFrame(pr.mat.map, pr.key, Math.floor(pr.age * meta.fps) % meta.frameCount);
-      }
+      if (meta) this.setMatFrame(pr.mat, meta, Math.floor(pr.age * meta.fps) % meta.frameCount);
 
       const back = Math.max(0, t - 0.14);
-      const bx = pr.sx + (pr.tx - pr.sx) * back;
-      const bz = pr.sz + (pr.tz - pr.sz) * back;
-      pr.trail.position.set(bx, arcY - 0.05, bz);
+      pr.trail.position.set(pr.sx + (pr.tx - pr.sx) * back, arcY - 0.04, pr.sz + (pr.tz - pr.sz) * back);
       pr.trail.rotation.y = ang;
       pr.trailMat.opacity = 0.55 * (1 - t);
     }

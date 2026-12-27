@@ -1,308 +1,359 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ALL_ARENA_MODIFIER_IDS,
   ALL_ELEMENTS,
   ALL_ORIGINS,
   AUGMENT_DEFS,
   BEAST_DEFS,
   BEAST_LIST,
+  BENCH_SIZE,
+  BOSS_WIN_HEAL_HP,
   COMBINED_ITEM_IDS,
+  HEX_COLS,
+  HEX_ROWS,
   ITEM_DEFS,
   POOL_COUNTS,
+  PREP_YAW_ALLY,
+  PREP_YAW_ENEMY,
   SHOP_ODDS,
   SIGIL_IDS,
-  SPELL_DEFS,
-  ALL_SPELL_IDS,
-  ALL_ARENA_MODIFIER_IDS,
-  BotAI,
+  START_HP,
   CombatSimulator,
   GameSession,
+  SeededRng,
+  axialToOffset,
+  calcCoopLossDamage,
   combineSigils,
   computeDamage,
+  computeFacingYaw,
   countBoardTraits,
+  forwardDotTarget,
+  generateEnemyWave,
   getElementCounterMultiplier,
+  getHexNeighbors,
+  hexDistance,
+  hexToWorld,
+  isAllyPrepHex,
+  isEnemyPrepHex,
+  offsetToAxial,
+  worldToHex,
+  type OwnedUnit,
 } from '@ebt/shared';
 import { RoomManager } from '../server/src/RoomManager.js';
 import { createHealthPayload } from '../server/src/index.js';
 
-describe('Core Definitions Integrity', () => {
-  it('has exactly 42 unique playable beasts (7 origins x 6 elements, no duplicate pairs)', () => {
-    expect(BEAST_LIST.length).toBe(42);
-    const pairs = new Set<string>();
-    const originCounts = new Map<string, number>();
-    const elementCounts = new Map<string, number>();
-    const costCounts = new Map<number, number>();
-    let evoCount = 0;
+describe('8x8 Pointy-Top Hex Grid Math (hexMath.ts)', () => {
+  it('round-trips worldToHex(hexToWorld(col, row)) accurately on ALL 64 cells', () => {
+    for (let row = 0; row < HEX_ROWS; row++) {
+      for (let col = 0; col < HEX_COLS; col++) {
+        const ax = offsetToAxial(col, row);
+        const back = axialToOffset(ax.q, ax.r);
+        expect(back).toEqual({ col, row });
 
-    for (const b of BEAST_LIST) {
-      const k = `${b.origin}:${b.element}`;
-      expect(pairs.has(k), `Duplicate pair ${k}`).toBe(false);
-      pairs.add(k);
-      originCounts.set(b.origin, (originCounts.get(b.origin) ?? 0) + 1);
-      elementCounts.set(b.element, (elementCounts.get(b.element) ?? 0) + 1);
-      costCounts.set(b.cost, (costCounts.get(b.cost) ?? 0) + 1);
-      if (b.hasEvolution) evoCount++;
-    }
-
-    for (const o of ALL_ORIGINS) expect(originCounts.get(o)).toBe(6);
-    for (const e of ALL_ELEMENTS) expect(elementCounts.get(e)).toBe(7);
-    expect(costCounts.get(1)).toBe(10);
-    expect(costCounts.get(2)).toBe(10);
-    expect(costCounts.get(3)).toBe(9);
-    expect(costCounts.get(4)).toBe(8);
-    expect(costCounts.get(5)).toBe(5);
-    expect(evoCount).toBe(25);
-  });
-
-  it('has 6 sigils -> 15 unique combined items, rejects identical sigils', () => {
-    expect(SIGIL_IDS.length).toBe(6);
-    expect(COMBINED_ITEM_IDS.length).toBe(15);
-    const seen = new Set<string>();
-    for (let i = 0; i < SIGIL_IDS.length; i++) {
-      expect(combineSigils(SIGIL_IDS[i], SIGIL_IDS[i])).toBeNull();
-      for (let j = i + 1; j < SIGIL_IDS.length; j++) {
-        const a = combineSigils(SIGIL_IDS[i], SIGIL_IDS[j]);
-        const b = combineSigils(SIGIL_IDS[j], SIGIL_IDS[i]);
-        expect(a).not.toBeNull();
-        expect(a).toBe(b);
-        seen.add(a!);
+        const wp = hexToWorld(col, row);
+        const recovered = worldToHex(wp.x, wp.z);
+        expect(recovered, `Failed round-trip at (${col},${row})`).toEqual({ col, row });
       }
     }
-    expect(seen.size).toBe(15);
   });
 
-  it('has 9 spells, 15 augments, 6 arena modifiers, and shop odds summing to 100%', () => {
-    expect(ALL_SPELL_IDS.length).toBe(9);
-    expect(Object.keys(AUGMENT_DEFS).length).toBe(15);
-    expect(ALL_ARENA_MODIFIER_IDS.length).toBe(6);
-    for (let lv = 3; lv <= 9; lv++) {
-      const sum = SHOP_ODDS[lv].reduce((s, v) => s + v, 0);
-      expect(sum).toBe(100);
+  it('gives exactly 6 valid neighbors for every interior hex and symmetric hexDistance', () => {
+    for (let row = 1; row <= 6; row++) {
+      for (let col = 1; col <= 6; col++) {
+        const nbs = getHexNeighbors(col, row);
+        expect(nbs.length).toBe(6);
+        for (const nb of nbs) {
+          expect(hexDistance({ col, row }, nb)).toBe(1);
+          expect(hexDistance(nb, { col, row })).toBe(1);
+        }
+      }
     }
+    const pairs: Array<[{ col: number; row: number }, { col: number; row: number }]> = [
+      [{ col: 0, row: 0 }, { col: 7, row: 7 }],
+      [{ col: 2, row: 5 }, { col: 6, row: 1 }],
+      [{ col: 1, row: 4 }, { col: 5, row: 6 }],
+    ];
+    for (const [a, b] of pairs) {
+      expect(hexDistance(a, b)).toBe(hexDistance(b, a));
+      expect(hexDistance(a, b)).toBeGreaterThan(0);
+    }
+  });
+
+  it('enforces horizontal 8x8 layout: upper Enemy (row 0..3), lower Ally (row 4..7) split Left P1 / Right P2 in Co-op', () => {
+    expect(isEnemyPrepHex(3, 0)).toBe(true);
+    expect(isEnemyPrepHex(4, 3)).toBe(true);
+    expect(isEnemyPrepHex(4, 4)).toBe(false);
+
+    expect(isAllyPrepHex(0, 4, 0, 'coop')).toBe(true);
+    expect(isAllyPrepHex(3, 7, 0, 'coop')).toBe(true);
+    expect(isAllyPrepHex(4, 5, 0, 'coop')).toBe(false);
+    expect(isAllyPrepHex(4, 5, 1, 'coop')).toBe(true);
+    expect(isAllyPrepHex(7, 7, 1, 'coop')).toBe(true);
+    expect(isAllyPrepHex(2, 5, 1, 'coop')).toBe(false);
+
+    expect(isAllyPrepHex(0, 4, 0, 'solo')).toBe(true);
+    expect(isAllyPrepHex(7, 7, 0, 'solo')).toBe(true);
+    expect(isAllyPrepHex(3, 3, 0, 'solo')).toBe(false);
   });
 });
 
-describe('Economy, Shared Pool & 3D Evolution Merging', () => {
-  it('subtracts from shared pool on grant/buy and returns copies on sell', () => {
-    const s = new GameSession('TST001', 'solo', 42);
-    const before = s.getPoolRemaining('dino_raptor');
-    expect(before).toBe(POOL_COUNTS[1]);
-    s.startMatch('mod_balanced');
-    s.enterPrepPhase();
+describe('Strict 1-Unit-Per-Hex & Anti-Back-to-Back Facing', () => {
+  it('guarantees zero overlapping hexes across 100% of combat ticks (including summons & assassins)', () => {
+    const rng = new SeededRng(4242);
+    const wave = generateEnemyWave(15, 2, rng);
 
-    const u = s.grantUnitToBench(0, 'dino_raptor');
-    expect(u).not.toBeNull();
-    const afterGrant = s.getPoolRemaining('dino_raptor');
-    expect(afterGrant).toBeLessThan(before);
+    const p1Units: OwnedUnit[] = [
+      { uid: 'a1', defId: 'dino_trex', star: 2, location: 'board', col: 1, row: 4, benchIndex: -1, items: [] },
+      { uid: 'a2', defId: 'jungle_wolf', star: 2, location: 'board', col: 2, row: 4, benchIndex: -1, items: [] },
+      { uid: 'a3', defId: 'plains_goat', star: 2, location: 'board', col: 3, row: 4, benchIndex: -1, items: [] },
+      { uid: 'a4', defId: 'ocean_stonefish', star: 2, location: 'board', col: 1, row: 6, benchIndex: -1, items: [] },
+    ];
+    const p2Units: OwnedUnit[] = [
+      { uid: 'b1', defId: 'toon_trex', star: 2, location: 'board', col: 4, row: 4, benchIndex: -1, items: [] },
+      { uid: 'b2', defId: 'jungle_tiger', star: 2, location: 'board', col: 5, row: 4, benchIndex: -1, items: [] },
+      { uid: 'b3', defId: 'sky_phoenix', star: 2, location: 'board', col: 6, row: 6, benchIndex: -1, items: [] },
+      { uid: 'b4', defId: 'bfly_swallow', star: 2, location: 'board', col: 7, row: 7, benchIndex: -1, items: [] },
+    ];
 
-    const res = s.sellUnit(0, u!.uid);
-    expect(res.ok).toBe(true);
-    expect(res.goldGained).toBe(1);
-    expect(s.getPoolRemaining('dino_raptor')).toBe(afterGrant + 1);
+    const sim = new CombatSimulator(
+      [
+        { side: 0, units: p1Units, augments: [], emblemTrait: 'ocean', pactBonusRounds: 0 },
+        { side: 1, units: p2Units, augments: [], emblemTrait: 'cartoon', pactBonusRounds: 0 },
+      ],
+      wave,
+      { seed: 777 }
+    );
+
+    expect(sim.verifySingleUnitPerHex()).toBe(true);
+    let crossedMidline = false;
+    let guard = 0;
+
+    while (!sim.finished && guard++ < 450) {
+      sim.step(0.1);
+      expect(sim.verifySingleUnitPerHex(), `Overlap detected at tick ${guard}`).toBe(true);
+
+      const snap = sim.getSnapshot();
+      const occupied = new Set<string>();
+      for (const u of snap.units) {
+        if (u[10] <= 0) continue;
+        const key = `${u[5]},${u[6]}`;
+        expect(occupied.has(key), `Duplicate tuple hex ${key} at tick ${guard}`).toBe(false);
+        occupied.add(key);
+        if (u[1] === 0 && u[6] <= 3) crossedMidline = true;
+      }
+    }
+    expect(sim.finished).toBe(true);
+    expect(crossedMidline).toBe(true);
   });
 
-  it('cascades 3x1★ -> 2★ -> 3★ and emits evolve event when GLB changes', () => {
-    const s = new GameSession('TST002', 'solo', 7);
+  it('faces straight toward opposing team in Prep & toward target in Combat (dot > 0.99)', () => {
+    expect(forwardDotTarget(PREP_YAW_ALLY, 0, 4, 0, -4)).toBeGreaterThan(0.99);
+    expect(forwardDotTarget(PREP_YAW_ENEMY, 0, -4, 0, 4)).toBeGreaterThan(0.99);
+
+    const pairs = [
+      [0, 5, 3, -2],
+      [-4, 2, 5, -3],
+      [4, -3, -4, 4],
+      [2, 1, 2, 6],
+    ];
+    for (const [fx, fz, tx, tz] of pairs) {
+      const yaw = computeFacingYaw(fx, fz, tx, tz);
+      expect(forwardDotTarget(yaw, fx, fz, tx, tz)).toBeGreaterThan(0.99);
+    }
+
+    const rng = new SeededRng(51);
+    const sim = new CombatSimulator(
+      [{ side: 0, units: [{ uid: 'f1', defId: 'dino_raptor', star: 2, location: 'board', col: 3, row: 4, benchIndex: -1, items: [] }], augments: [], emblemTrait: null, pactBonusRounds: 0 }],
+      { level: 1, playerCount: 1, isBoss: false, title: 'Test', themeTraits: ['dino'], hpMult: 1, adMult: 1, units: [{ uid: 'e1', defId: 'plains_goat', star: 1, col: 3, row: 3, isBoss: false, hpMult: 1, adMult: 1, items: [] }] },
+      { seed: rng.int(1, 999) }
+    );
+    let checkedAttack = false;
+    for (let i = 0; i < 60 && !sim.finished; i++) {
+      sim.step(0.1);
+      const snap = sim.getSnapshot();
+      for (const ev of snap.events) {
+        if (ev.type === 'attack') {
+          const attacker = snap.units.find((u) => u[0] === ev.fromUid);
+          if (attacker) {
+            const dot = forwardDotTarget(attacker[9], ev.x, ev.z, ev.tx, ev.tz);
+            expect(dot).toBeGreaterThan(0.99);
+            checkedAttack = true;
+          }
+        }
+      }
+    }
+    expect(checkedAttack).toBe(true);
+  });
+});
+
+describe('Combat-Phase Shop & 12-Slot Bench Operations (Fix Bug 2)', () => {
+  it('allows buy, roll, buy_xp, bench sell, bench swap & bench merge during combat, while locking board units', () => {
+    const s = new GameSession('COMB01', 'coop', 101);
+    s.startMatch('mod_balanced');
+    s.enterPrepPhase();
+    s.players[0].gold = 60;
+    s.players[1].gold = 60;
+
+    // Fill player 0's board to maxBoardSlots (3) so the 2 dino_raptors stay on the bench during combat!
+    s.players[0].units = [
+      { uid: 'b_fill_1', defId: 'ocean_stonefish', star: 1, location: 'board', col: 1, row: 5, benchIndex: -1, items: [] },
+      { uid: 'b_fill_2', defId: 'ocean_turtle', star: 1, location: 'board', col: 2, row: 5, benchIndex: -1, items: [] },
+      { uid: 'b_fill_3', defId: 'plains_skunk', star: 1, location: 'board', col: 3, row: 5, benchIndex: -1, items: [] },
+    ];
+    const boardUid = 'b_fill_1';
+    s.grantUnitToBench(0, 'dino_raptor');
+    s.grantUnitToBench(0, 'dino_raptor');
+    expect(s.getBenchUnits(0).length).toBe(2);
+
+    s.players[0].shop[0] = { defId: 'dino_raptor', bought: false };
+    s.startCombat();
+    expect(s.phase).toBe('combat');
+
+    expect(s.buyShopSlot(0, 0).ok).toBe(true);
+    const benchAfterMerge = s.getBenchUnits(0);
+    expect(benchAfterMerge.length).toBe(1);
+    expect(benchAfterMerge[0].star).toBe(2);
+
+    expect(s.rollShop(0)).toBe(true);
+    expect(s.buyXp(0)).toBe(true);
+
+    const mergedUid = benchAfterMerge[0].uid;
+    expect(s.moveUnit(0, mergedUid, 'bench', undefined, undefined, 11).ok).toBe(true);
+    expect(s.getBenchUnits(0)[0].benchIndex).toBe(11);
+    expect(BENCH_SIZE).toBe(12);
+
+    expect(s.moveUnit(0, boardUid, 'bench', undefined, undefined, 0).ok).toBe(false);
+    expect(s.moveUnit(0, mergedUid, 'board', 1, 5).ok).toBe(false);
+    expect(s.sellUnit(0, boardUid).ok).toBe(false);
+
+    const goldBeforeSell = s.players[0].gold;
+    const sellRes = s.sellUnit(0, mergedUid);
+    expect(sellRes.ok).toBe(true);
+    expect(s.players[0].gold).toBe(goldBeforeSell + sellRes.goldGained);
+
+    const p1Gold = s.players[1].gold;
+    expect(s.sendGold(0, 10).ok).toBe(true);
+    expect(s.players[1].gold).toBe(p1Gold + 10);
+  });
+});
+
+describe('2-Slot Giants, 3★ Power Spike, Gentle HP Loss, Elemental Hexes & No Spirit', () => {
+  it('enforces slotCost: 2 cap while occupying 1 hex', () => {
+    const s = new GameSession('SLOT02', 'solo', 202);
     s.startMatch('mod_balanced');
     s.enterPrepPhase();
     s.players[0].units = [];
+    s.players[0].level = 3;
 
-    for (let i = 0; i < 9; i++) {
-      // keep bench clear via direct push then auto-merge
-      s.players[0].units.push({
-        uid: `m_${i}`,
-        defId: 'dino_raptor',
-        star: 1,
-        location: i === 0 ? 'board' : 'bench',
-        col: 1,
-        row: 1,
-        benchIndex: i === 0 ? -1 : i % 8,
-        items: [],
-      });
+    const g1 = s.grantUnitToBench(0, 'dino_trex')!;
+    const g2 = s.grantUnitToBench(0, 'ocean_megalodon')!;
+    expect(BEAST_DEFS['dino_trex'].slotCost).toBe(2);
+    expect(BEAST_DEFS['ocean_megalodon'].slotCost).toBe(2);
+
+    expect(s.moveUnit(0, g1.uid, 'board', 2, 5).ok).toBe(true);
+    expect(s.getUsedBoardSlots(0)).toBe(2);
+    expect(s.moveUnit(0, g2.uid, 'board', 3, 5).ok).toBe(false);
+
+    const u1 = s.grantUnitToBench(0, 'dino_raptor')!;
+    expect(s.moveUnit(0, u1.uid, 'board', 3, 5).ok).toBe(true);
+    expect(s.getUsedBoardSlots(0)).toBe(3);
+  });
+
+  it('has dramatic 3★ vs 1★ spike (>= 3.4x stats) and 1x 3★ crushes 3x 1★ in combat', () => {
+    for (const b of BEAST_LIST) {
+      expect(b.hp[2] / b.hp[0]).toBeGreaterThanOrEqual(3.75);
+      expect(b.ad[2] / b.ad[0]).toBeGreaterThanOrEqual(3.45);
     }
-    const merges = s.tryAutoMerge(0);
-    expect(merges).toBe(4); // 3x(1->2) + 1x(2->3)
-    expect(s.players[0].units.length).toBe(1);
-    expect(s.players[0].units[0].star).toBe(3);
 
-    const events = s.drainEvents();
-    const evolves = events.filter((e) => e.type === 'evolve');
-    expect(evolves.length).toBeGreaterThanOrEqual(2);
-    expect(s.players[0].stats.evolutions3Star).toBe(1);
+    const sim = new CombatSimulator(
+      [{
+        side: 0,
+        units: [{ uid: 'hero3', defId: 'jungle_tiger', star: 3, location: 'board', col: 3, row: 4, benchIndex: -1, items: [] }],
+        augments: [],
+        emblemTrait: null,
+        pactBonusRounds: 0,
+      }],
+      {
+        level: 5,
+        playerCount: 1,
+        isBoss: false,
+        title: '3x1★ test',
+        themeTraits: ['jungle'],
+        hpMult: 1,
+        adMult: 1,
+        units: [
+          { uid: 'e1', defId: 'jungle_tiger', star: 1, col: 2, row: 3, isBoss: false, hpMult: 1, adMult: 1, items: [] },
+          { uid: 'e2', defId: 'jungle_tiger', star: 1, col: 3, row: 3, isBoss: false, hpMult: 1, adMult: 1, items: [] },
+          { uid: 'e3', defId: 'jungle_tiger', star: 1, col: 4, row: 3, isBoss: false, hpMult: 1, adMult: 1, items: [] },
+        ],
+      },
+      { seed: 303 }
+    );
+    let guard = 0;
+    while (!sim.finished && guard++ < 400) sim.step(0.1);
+    expect(sim.result?.winnerSide).toBe(0);
   });
 
-  it('handles item fusion, duplicate rejection, and remover hammer', () => {
-    const s = new GameSession('TST003', 'solo', 9);
-    s.startMatch('mod_balanced');
-    s.enterPrepPhase();
-    const unit = s.players[0].units[0];
-    s.players[0].items = ['sigil_fire', 'sigil_fire', 'sigil_ice'];
-    s.players[0].removers = 1;
+  it('caps gentle HP loss at 5/7/9 HP, heals +3 HP on Boss kill, and has zero Spirit/Spell logic', () => {
+    expect(START_HP).toBe(100);
+    expect(BOSS_WIN_HEAL_HP).toBe(3);
+    expect(calcCoopLossDamage(1, 10, false)).toBe(5);
+    expect(calcCoopLossDamage(10, 8, true)).toBe(5);
+    expect(calcCoopLossDamage(11, 10, true)).toBe(7);
+    expect(calcCoopLossDamage(20, 10, true)).toBe(7);
+    expect(calcCoopLossDamage(21, 12, true)).toBe(9);
+    expect(calcCoopLossDamage(3, 1, false)).toBe(2);
 
-    expect(s.equipItem(0, 0, unit.uid).ok).toBe(true);
-    // Duplicate sigil rejected
-    const dup = s.equipItem(0, 0, unit.uid);
-    expect(dup.ok).toBe(false);
-    // Combine fire + ice => frostfire blades
-    const combo = s.equipItem(0, 1, unit.uid);
-    expect(combo.ok).toBe(true);
-    expect(combo.combined).toBe('item_frostfire_blades');
-    expect(unit.items).toContain('item_frostfire_blades');
+    expect(BEAST_LIST.length).toBe(42);
+    expect(COMBINED_ITEM_IDS.length).toBe(15);
+    expect(Object.keys(AUGMENT_DEFS).length).toBe(15);
+    expect(ALL_ARENA_MODIFIER_IDS.length).toBe(6);
+    for (const def of Object.values(AUGMENT_DEFS)) {
+      expect(def.desc).not.toContain('Linh Lực');
+    }
+    for (let lv = 3; lv <= 10; lv++) {
+      expect(SHOP_ODDS[lv].reduce((s, v) => s + v, 0)).toBe(100);
+    }
 
-    // Remover returns combined item intact
-    expect(s.useRemover(0, unit.uid).ok).toBe(true);
-    expect(unit.items.length).toBe(0);
-    expect(s.players[0].items).toContain('item_frostfire_blades');
-  });
-
-  it('computes armor/mr mitigation, true damage, and elemental counters accurately', () => {
+    expect(combineSigils('sigil_fire', 'sigil_ice')).toBe('item_frostfire_blades');
+    expect(combineSigils('sigil_fire', 'sigil_fire')).toBeNull();
     expect(getElementCounterMultiplier('fire', 'poison')).toBeCloseTo(1.12);
-    expect(getElementCounterMultiplier('holy', 'shadow')).toBeCloseTo(1.1);
-    expect(getElementCounterMultiplier('fire', 'fire')).toBe(1);
-
-    const phys = computeDamage({
-      raw: 200,
-      kind: 'physical',
-      targetArmor: 100,
-      targetMr: 0,
-    });
-    expect(phys.finalDamage).toBe(100);
-
-    const trueD = computeDamage({
-      raw: 200,
-      kind: 'true',
-      targetArmor: 500,
-      targetMr: 500,
-    });
-    expect(trueD.finalDamage).toBe(200);
+    expect(computeDamage({ raw: 200, kind: 'physical', targetArmor: 100, targetMr: 0 }).finalDamage).toBe(100);
+    expect(POOL_COUNTS[1]).toBeGreaterThan(0);
+    expect(ALL_ORIGINS.length).toBe(7);
+    expect(ALL_ELEMENTS.length).toBe(6);
+    expect(SIGIL_IDS.length).toBe(6);
+    expect(ITEM_DEFS['item_frostfire_blades'].isCombined).toBe(true);
+    expect(countBoardTraits([], null).length).toBe(0);
   });
-});
 
-describe('Tamer Spells, Perfect Parry, Q3 Shield Break & BotAI', () => {
-  it('Q1 spawns telegraph then detonates; W1 Aegis triggers Perfect Parry (+15 spirit)', () => {
+  it('applies Elemental Hex Tile buffs (Bastion shield) in CombatSimulator', () => {
     const sim = new CombatSimulator(
-      {
+      [{
         side: 0,
-        units: [{ uid: 'p1_u', defId: 'plains_goat', star: 2, location: 'board', col: 2, row: 2, benchIndex: -1, items: [] }],
+        units: [{ uid: 'eh1', defId: 'dino_raptor', star: 1, location: 'board', col: 6, row: 5, benchIndex: -1, items: [] }],
         augments: [],
         emblemTrait: null,
-        spells: { Q: 'spell_q_meteor', W: 'spell_w_aegis', E: 'spell_e_gravity' },
         pactBonusRounds: 0,
-      },
+      }],
       {
-        side: 1,
-        units: [{ uid: 'p2_u', defId: 'plains_goat', star: 2, location: 'board', col: 5, row: 2, benchIndex: -1, items: [] }],
-        augments: [],
-        emblemTrait: null,
-        spells: { Q: 'spell_q_meteor', W: 'spell_w_aegis', E: 'spell_e_gravity' },
-        pactBonusRounds: 0,
+        level: 1, playerCount: 1, isBoss: false, title: 'T', themeTraits: ['dino'], hpMult: 1, adMult: 1,
+        units: [{ uid: 'e1', defId: 'dino_raptor', star: 1, col: 6, row: 1, isBoss: false, hpMult: 1, adMult: 1, items: [] }],
       },
-      { seed: 100 }
+      { seed: 88, elementalHexes: [{ col: 6, row: 5, kind: 'bastion' }] }
     );
-
-    sim.spirit = [60, 60];
-    expect(sim.castSpell(0, 'Q', 1.6, -0.8)).toBe(true);
-    expect(sim.getTelegraphs().length).toBe(1);
-
-    // Step close to impact, then cast W1 Aegis defensively on P2 side
-    for (let i = 0; i < 6; i++) sim.step(0.1);
-    const snap = sim.getSnapshot();
-    const p2Unit = snap.units.find((u) => u[1] === 1)!;
-    const spiritBeforeW = sim.spirit[1];
-    expect(sim.castSpell(1, 'W', p2Unit[4], p2Unit[5])).toBe(true);
-    const costW = SPELL_DEFS.spell_w_aegis.cost;
-    expect(Math.round(sim.spirit[1])).toBeCloseTo(Math.round(spiritBeforeW - costW), 0);
-
-    // Step past meteor detonation -> verify perfect parry event!
-    let sawParry = false;
-    for (let i = 0; i < 8; i++) {
-      sim.step(0.1);
-      if (sim.getSnapshot().events.some((e) => e.type === 'perfect_parry' && e.side === 1)) {
-        sawParry = true;
-      }
-    }
-    expect(sawParry).toBe(true);
-    expect(sim.perfectParries[1]).toBeGreaterThanOrEqual(1);
-  });
-
-  it('Q3 strips 100% shields before dealing lightning damage', () => {
-    const sim = new CombatSimulator(
-      {
-        side: 0,
-        units: [{ uid: 'a', defId: 'dino_raptor', star: 2, location: 'board', col: 2, row: 2, benchIndex: -1, items: [] }],
-        augments: [],
-        emblemTrait: null,
-        spells: { Q: 'spell_q_cross_thunder', W: 'spell_w_aegis', E: 'spell_e_gravity' },
-        pactBonusRounds: 0,
-      },
-      {
-        side: 1,
-        units: [{ uid: 'b', defId: 'plains_goat', star: 2, location: 'board', col: 5, row: 2, benchIndex: -1, items: [] }],
-        augments: [],
-        emblemTrait: null,
-        spells: { Q: 'spell_q_meteor', W: 'spell_w_aegis', E: 'spell_e_gravity' },
-        pactBonusRounds: 0,
-      },
-      { seed: 55 }
-    );
-    sim.spirit = [60, 60];
-    const snap0 = sim.getSnapshot();
-    const target = snap0.units.find((u) => u[1] === 1)!;
-    // Target starts with Plains/Goat shield? Ensure W1 shield is applied right before Q3 lands
-    expect(sim.castSpell(0, 'Q', target[4], target[5])).toBe(true);
-    for (let i = 0; i < 6; i++) sim.step(0.1);
-    sim.castSpell(1, 'W', target[4], target[5]);
-    for (let i = 0; i < 5; i++) sim.step(0.1);
-    const after = sim.getSnapshot().units.find((u) => u[1] === 1)!;
-    expect(after[9]).toBe(0); // Shield stripped to 0
-  });
-
-  it('counts all 7 origins and 6 elements accurately with emblem bonus', () => {
-    const units = BEAST_LIST.slice(0, 6).map((b, i) => ({
-      uid: `t_${i}`,
-      defId: b.id,
-      star: 1 as const,
-      location: 'board' as const,
-      col: i % 4,
-      row: Math.floor(i / 4),
-      benchIndex: -1,
-      items: [],
-    }));
-    const traits = countBoardTraits(units, 'dino');
-    const dino = traits.find((t) => t.id === 'dino');
-    expect(dino?.count).toBe(7); // 6 Khủng Long + 1 Emblem
-    expect(dino?.tier).toBe(3);
-  });
-
-  it('BotAI reacts defensively with W spell against enemy telegraph', () => {
-    const s = new GameSession('BOT01', 'solo', 99);
-    s.startMatch('mod_balanced');
-    const bot = new BotAI('master');
-    bot.pickAugment(s, 0);
-    bot.pickAugment(s, 1);
-    bot.runPrepPhase(s, 0);
-    bot.runPrepPhase(s, 1);
-    expect(s.phase).toBe('combat');
-
-    const sim = s.combatSim!;
-    sim.spirit = [60, 60];
-    const p2Unit = sim.getSnapshot().units.find((u) => u[1] === 1)!;
-    sim.castSpell(0, 'Q', p2Unit[4], p2Unit[5]);
-    for (let i = 0; i < 5; i++) {
-      sim.step(0.1);
-      bot.updateCombat(s, 1, 0.1);
-    }
-    expect(sim.spellsCast[1]).toBeGreaterThanOrEqual(1);
+    const ally = sim.getSnapshot().units.find((u) => u[0].includes('eh1'))!;
+    expect(ally[12]).toBeGreaterThan(0);
   });
 
   it('RoomManager enforces 20-room cap, GC cleanup, and healthy /healthz payload', () => {
     const rm = new RoomManager(20);
-    for (let i = 0; i < 20; i++) expect(rm.createRoom('solo')).not.toBeNull();
-    expect(rm.createRoom('solo')).toBeNull();
+    for (let i = 0; i < 20; i++) expect(rm.createRoom('coop')).not.toBeNull();
+    expect(rm.createRoom('coop')).toBeNull();
 
     const first = Array.from(rm.rooms.values())[0];
     first.emptySince = Date.now() - 70_000;
-    const removed = rm.sweep();
-    expect(removed).toBe(1);
+    expect(rm.sweep()).toBe(1);
     expect(rm.rooms.size).toBe(19);
 
     const health = createHealthPayload(rm.rooms.size);
@@ -312,58 +363,5 @@ describe('Tamer Spells, Perfect Parry, Q3 Shield Break & BotAI', () => {
 
     rm.disposeAll();
     expect(rm.rooms.size).toBe(0);
-  });
-
-  it('checks all 15 combined item defs are valid objects', () => {
-    for (const id of COMBINED_ITEM_IDS) {
-      expect(ITEM_DEFS[id].isCombined).toBe(true);
-      expect(ITEM_DEFS[id].recipe?.length).toBe(2);
-    }
-    for (const b of BEAST_LIST) {
-      expect(BEAST_DEFS[b.id]).toBeDefined();
-    }
-  });
-
-  it('Section 7: applies all 6 Arena Modifiers symmetrically and builds full matchSummary with MVP & rematch', () => {
-    for (const modId of ALL_ARENA_MODIFIER_IDS) {
-      const s = new GameSession(`MOD_${modId}`, 'solo', 123);
-      s.startMatch(modId);
-      expect(s.arenaModifier).toBe(modId);
-      if (modId === 'mod_forge') {
-        expect(s.players[0].items.length).toBe(2);
-        expect(s.players[1].items.length).toBe(2);
-      } else if (modId === 'mod_royal_vault') {
-        expect(s.players[0].gold).toBe(10);
-        expect(s.players[1].gold).toBe(10);
-      } else if (modId === 'mod_evolution_pool') {
-        expect(s.players[0].freeRolls).toBe(1);
-        expect(s.players[1].freeRolls).toBe(1);
-      }
-    }
-
-    const s = new GameSession('SUM001', 'solo', 777);
-    s.players[0].isBot = true;
-    const b0 = new BotAI('tactical');
-    const b1 = new BotAI('tactical');
-    s.startMatch('mod_spirit_spring');
-
-    let guard = 0;
-    while (s.phase !== 'game_over' && guard++ < 15000) {
-      if (s.phase === 'augment') { b0.pickAugment(s, 0); b1.pickAugment(s, 1); }
-      else if (s.phase === 'prep') { b0.runPrepPhase(s, 0); b1.runPrepPhase(s, 1); }
-      else if (s.phase === 'combat') { b0.updateCombat(s, 0, 0.1); b1.updateCombat(s, 1, 0.1); s.stepCombat(); }
-      else if (s.phase === 'round_result') { s.advanceAfterRoundResult(); }
-    }
-    expect(s.phase).toBe('game_over');
-    expect(s.matchSummary).not.toBeNull();
-    expect(s.matchSummary!.mvp).not.toBeNull();
-    expect(s.matchSummary!.mvp!.totalDamage).toBeGreaterThan(0);
-
-    // 1-click Rematch resets match state cleanly
-    s.rematch();
-    expect(s.round).toBe(1);
-    expect(s.players[0].hp).toBe(80);
-    expect(s.players[1].hp).toBe(80);
-    expect(s.matchSummary).toBeNull();
   });
 });

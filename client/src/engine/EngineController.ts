@@ -3,34 +3,45 @@ import {
   ARENA_MODIFIERS,
   AVATAR_DEFS,
   BEAST_DEFS,
+  BEAST_SCALE_GLOBAL,
+  HEX_RADIUS,
   ITEM_DEFS,
+  LOW_HP_WARNING,
+  PREP_YAW_ALLY,
+  PREP_YAW_ENEMY,
   PVE_MONSTER_DEFS,
+  STAR_SCALE_MULT,
   SUMMON_DEFS,
-  TILE_SIZE,
   UNIT_FLAG,
   benchToWorld,
-  boardToWorld,
   getBeastModel,
+  hexToWorld,
+  shortestAngleDelta,
   type CombatEvent,
   type CombatFrameSnapshot,
   type ItemId,
-  type OwnedUnit,
   type RoomStateSnapshot,
   type Side,
-  type SpellSlot,
 } from '@ebt/shared';
 import { AssetManager, type SpawnedModel } from './AssetManager';
 import { ArenaScene } from './ArenaScene';
 import { Vfx3DEngine } from './Vfx3DEngine';
+import { PortraitCache } from './PortraitCache';
 import { InputController, type InputCallbacks } from './InputController';
 import { useGameStore } from '../store/gameStore';
 import { AudioManager } from '../audio/AudioManager';
+
+const BASE_BEAST_HEIGHT = 1.25 * BEAST_SCALE_GLOBAL; // 0.7x scale = 0.875m base!
+const AVATAR_HEIGHT = 0.92; // compact avatar beside bench
 
 interface ActorState {
   uid: string;
   defId: string;
   star: 1 | 2 | 3;
-  side: Side;
+  team: 0 | 1;
+  ownerSide: 0 | 1 | 2;
+  isBench: boolean;
+  isBoss: boolean;
   modelUrl: string;
   model: SpawnedModel | null;
   loading: boolean;
@@ -51,7 +62,19 @@ interface ActorState {
   items: ItemId[];
   isSummon: boolean;
   phaseOffset: number;
+  lungeTimer: number;
+  lungeDx: number;
+  lungeDz: number;
+  hitFlashTimer: number;
+  // DOM caches to skip redundant writes
   overlayEl: HTMLDivElement;
+  lastStarText: string;
+  lastItemText: string;
+  lastHpPct: number;
+  lastTrailPct: number;
+  lastShieldPct: number;
+  lastManaPct: number;
+  lastShowBars: boolean;
 }
 
 interface FloatingText {
@@ -64,7 +87,12 @@ interface FloatingText {
   duration: number;
 }
 
-/** Pure Three.js 60 FPS Engine decoupled completely from React state */
+/**
+ * Pure Three.js 60 FPS Engine decoupled completely from React state.
+ * - Single WebGLRenderer shared with PortraitCache
+ * - Zero allocations inside requestAnimationFrame
+ * - Automatic Adaptive Quality (no manual settings menu needed!)
+ */
 export class EngineController {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -80,52 +108,59 @@ export class EngineController {
   private avatarUrls: [string, string] = ['', ''];
   private avatarHop: [number, number] = [0, 0];
 
-  // Instanced blob shadows (0 real-time shadowMap cost!)
+  // Instanced Blob Shadows (0 real-time shadowMap cost!)
   private shadowMesh: THREE.InstancedMesh;
+  // Instanced Star Auras (2★ cyan/silver, 3★ golden rotating ring!)
+  private auraMesh: THREE.InstancedMesh;
   private dummy = new THREE.Object3D();
+  private tmpColor = new THREE.Color();
+  private projVec = new THREE.Vector3();
 
-  // Pooled floating damage text DOM nodes
   private floatingPool: FloatingText[] = [];
   private emoteEls: [HTMLDivElement, HTMLDivElement];
   private emoteLastAt: [number, number] = [0, 0];
-  private projVec = new THREE.Vector3();
 
   private rafId = 0;
   private lastTime = 0;
   private shakeTime = 0;
   private shakeAmp = 0;
-  private frameTimes: number[] = [];
-  private dprLowered = false;
-  private activeTelegraphIds = new Set<string>();
-  private lastRoundPhase = '';
-  private lastRoundNum = -1;
-  private lastSuddenDeath = false;
+  private baseCamY = 17.8;
+  private baseCamZ = 15.6;
 
-  constructor(container: HTMLElement, overlayLayer: HTMLDivElement, inputCb: InputCallbacks) {
+  // Automatic adaptive quality rolling frame-time monitor
+  private frameSumMs = 0;
+  private frameCount = 0;
+  private lowQualityActive = false;
+
+  private lastPhase = '';
+  private lastLevel = -1;
+  private lastMode = '';
+  private lastElemHexKey = '';
+  private lastLowHp = false;
+  private auraAngle = 0;
+
+  constructor(container: HTMLElement, overlayLayer: HTMLDivElement, inputCb: Omit<InputCallbacks, 'onHoverUnitChange' | 'onHighlightHex' | 'onShowValidDrops'>) {
     this.container = container;
     this.overlayLayer = overlayLayer;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.5, 160);
-    this.camera.position.set(0, 15.8, 14.4);
-    this.camera.lookAt(0, 0, 0.6);
+    this.camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.5, 180);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
-    // STRICTLY disable shadowMap for 60 FPS on weak iGPU
+    this.renderer.toneMappingExposure = 1.1;
     this.renderer.shadowMap.enabled = false;
-    const isLite = useGameStore.getState().graphicsQuality === 'lite';
-    this.renderer.setPixelRatio(isLite ? 1.0 : Math.min(window.devicePixelRatio || 1, 1.25));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     container.appendChild(this.renderer.domElement);
 
-    // Lightweight lighting (Hemisphere + Directional only)
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 1.15);
-    this.scene.add(hemi);
-    const dir = new THREE.DirectionalLight(0xfff7ed, 1.25);
-    dir.position.set(10, 22, 14);
-    this.scene.add(dir);
+    // Share single WebGLRenderer with PortraitCache (ZERO second canvas!)
+    PortraitCache.attachRenderer(this.renderer);
+
+    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 1.2);
+    const dir = new THREE.DirectionalLight(0xfff7ed, 1.3);
+    dir.position.set(10, 24, 15);
+    this.scene.add(hemi, dir);
 
     this.arena = new ArenaScene();
     this.scene.add(this.arena.group);
@@ -134,32 +169,47 @@ export class EngineController {
     this.scene.add(this.vfx.group);
     void this.vfx.loadManifest();
 
-    // Blob shadows pool (max 32 units + 2 avatars)
-    const shGeo = new THREE.CircleGeometry(0.62, 16);
+    // Instanced Blob Shadows (0.7x scaled)
+    const shGeo = new THREE.CircleGeometry(0.46, 14);
     shGeo.rotateX(-Math.PI / 2);
-    const shMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.42, depthWrite: false });
-    this.shadowMesh = new THREE.InstancedMesh(shGeo, shMat, 36);
+    this.shadowMesh = new THREE.InstancedMesh(
+      shGeo,
+      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.44, depthWrite: false }),
+      48
+    );
     this.shadowMesh.frustumCulled = false;
     this.scene.add(this.shadowMesh);
 
-    // Pool floating damage text DOM nodes
-    for (let i = 0; i < 36; i++) {
+    // Instanced Star Auras (2★ & 3★ pointy-top glowing rings!)
+    const auraGeo = new THREE.RingGeometry(HEX_RADIUS * 0.48, HEX_RADIUS * 0.62, 6);
+    auraGeo.rotateZ(Math.PI / 6);
+    auraGeo.rotateX(-Math.PI / 2);
+    this.auraMesh = new THREE.InstancedMesh(
+      auraGeo,
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
+      40
+    );
+    this.auraMesh.frustumCulled = false;
+    this.auraMesh.count = 0;
+    this.scene.add(this.auraMesh);
+
+    // Pooled floating damage text DOM nodes
+    for (let i = 0; i < 40; i++) {
       const el = document.createElement('div');
       el.className = 'ebt-dmg-pop';
       el.style.display = 'none';
       this.overlayLayer.appendChild(el);
-      this.floatingPool.push({ el, active: false, x: 0, y: 1, z: 0, age: 0, duration: 0.9 });
+      this.floatingPool.push({ el, active: false, x: 0, y: 1, z: 0, age: 0, duration: 0.85 });
     }
 
-    // 2 pooled 3D Tactician Emote bubbles above P1/P2 pedestals
     const makeEmoteBubble = () => {
       const el = document.createElement('div');
       el.style.cssText =
-        'position:absolute;left:0;top:0;display:none;padding:4px 6px;border-radius:12px;' +
+        'position:absolute;left:0;top:0;display:none;padding:3px 5px;border-radius:10px;' +
         'background:rgba(15,23,42,0.92);border:2px solid #facc15;box-shadow:0 4px 12px rgba(0,0,0,0.5);pointer-events:none;';
       const img = document.createElement('img');
-      img.width = 28;
-      img.height = 28;
+      img.width = 24;
+      img.height = 24;
       img.style.display = 'block';
       el.appendChild(img);
       this.overlayLayer.appendChild(el);
@@ -170,14 +220,10 @@ export class EngineController {
     this.input = new InputController(this.renderer.domElement, this.camera, {
       ...inputCb,
       onHoverUnitChange: (uid, sx, sy) => this.handleHoverUnit(uid, sx, sy),
-      onHighlightBoard: (pos, rangeOrRadius, spellColor) => {
-        if (spellColor) {
-          this.arena.setSpellReticle(pos, rangeOrRadius ?? 1.8, spellColor);
-          this.arena.setTileHighlight(null);
-        } else {
-          this.arena.setSpellReticle(null);
-          this.arena.setTileHighlight(pos);
-        }
+      onHighlightHex: (pos, color) => this.arena.setHoverPos(pos, color),
+      onShowValidDrops: (show) => {
+        const st = useGameStore.getState().roomState;
+        this.arena.setValidDropHexes(show && Boolean(st), st?.mySide ?? 0, st?.mode ?? 'solo');
       },
     });
 
@@ -187,18 +233,16 @@ export class EngineController {
     this.rafId = requestAnimationFrame(this.loop);
   }
 
-  public setGraphicsQuality(lite: boolean): void {
-    this.renderer.setPixelRatio(lite ? 1.0 : Math.min(window.devicePixelRatio || 1, 1.25));
-  }
-
   private handleResize = () => {
     const w = Math.max(320, this.container.clientWidth);
     const h = Math.max(240, this.container.clientHeight);
     this.camera.aspect = w / h;
-    // Auto-frame camera cleanly for 1366x768, 16:9, or narrow viewports
-    const zoomAdjust = w / h < 1.6 ? 1.12 : 1.0;
-    this.camera.position.set(0, 15.8 * zoomAdjust, 14.4 * zoomAdjust);
-    this.camera.lookAt(0, 0, 0.55);
+    // Fixed bottom-to-top camera auto-fit for 8x8 Hex Grid + 12-slot Bench on 1366x768, 16:9, Fullscreen
+    const zoom = w / h < 1.55 ? 1.16 : w / h < 1.72 ? 1.06 : 1.0;
+    this.baseCamY = 17.6 * zoom;
+    this.baseCamZ = 15.8 * zoom;
+    this.camera.position.set(0, this.baseCamY, this.baseCamZ);
+    this.camera.lookAt(0, 0, 1.05);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
     this.renderer.domElement.style.width = '100%';
@@ -209,7 +253,7 @@ export class EngineController {
     const st = useGameStore.getState().roomState;
     if (!uid || !st) {
       useGameStore.getState().setHoveredUnit(null);
-      this.arena.setRangeRing(null);
+      this.arena.setRangeHexes(null, 0);
       this.arena.setSynergyLines(null, []);
       return;
     }
@@ -219,73 +263,82 @@ export class EngineController {
     useGameStore.getState().setHoveredUnit({ unit, screenX: sx, screenY: sy });
 
     const def = BEAST_DEFS[unit.defId];
-    const pos = unit.location === 'board' ? boardToWorld(unit.col, unit.row) : benchToWorld(st.mySide, unit.benchIndex);
-    if (def) {
-      this.arena.setRangeRing(pos, def.range);
-      // Synergy arcs linking matching origin/element allies on board
+    if (!def) return;
+
+    if (unit.location === 'board') {
+      const originPos = hexToWorld(unit.col, unit.row);
+      this.arena.setRangeHexes({ col: unit.col, row: unit.row }, def.range);
+
+      // Zero-GC Synergy Arcs linking matching origin/element allies on board
       const links: Array<{ x: number; z: number; color: string }> = [];
       for (const ally of me.board) {
         if (ally.uid === unit.uid) continue;
         const adef = BEAST_DEFS[ally.defId];
         if (!adef) continue;
         if (adef.origin === def.origin || adef.element === def.element) {
-          const ap = boardToWorld(ally.col, ally.row);
+          const ap = hexToWorld(ally.col, ally.row);
           links.push({ x: ap.x, z: ap.z, color: adef.element === def.element ? '#facc15' : '#22d3ee' });
         }
       }
-      this.arena.setSynergyLines(pos, links);
+      this.arena.setSynergyLines(originPos, links);
+    } else {
+      this.arena.setRangeHexes(null, 0);
+      this.arena.setSynergyLines(null, []);
     }
   }
 
   public syncRoomState(state: RoomStateSnapshot): void {
     const mod = ARENA_MODIFIERS[state.arenaModifier];
-    this.arena.setAtmosphere(state.round, state.isSuddenDeath, mod?.skyTint);
-    this.arena.setInterestCoins(0, state.players[0].interest);
-    this.arena.setInterestCoins(1, state.players[1].interest);
-    this.arena.setChestVisible(state.isPveRound);
+    const isLowHp = state.teamHp <= LOW_HP_WARNING;
+    const elemKey = state.elementalHexes.map((h) => `${h.col},${h.row},${h.kind}`).join('|');
 
-    // Sudden death dramatic callout
-    if (state.isSuddenDeath && !this.lastSuddenDeath) {
-      this.lastSuddenDeath = true;
-      useGameStore.getState().pushBanner({
-        title: '🔥 VÒNG SINH TỬ!',
-        subtitle: 'Bầu trời rực cháy — Tốc chiến định đoạt ngôi vương!',
-        color: '#ef4444',
-        kind: 'sudden_death',
-      });
-      this.triggerShake(0.35, 0.25);
-    } else if (!state.isSuddenDeath) {
-      this.lastSuddenDeath = false;
+    if (this.lastPhase !== state.phase || this.lastMode !== state.mode || this.lastElemHexKey !== elemKey) {
+      this.arena.refreshHexColors(state.mode, state.phase, state.elementalHexes);
+      this.lastElemHexKey = elemKey;
+      this.lastMode = state.mode;
     }
 
-    // Audio BGM switching
-    if (this.lastRoundPhase !== state.phase || this.lastRoundNum !== state.round) {
-      this.lastRoundPhase = state.phase;
-      this.lastRoundNum = state.round;
-      AudioManager.playBgmForState(state.phase, state.round, state.isSuddenDeath, state.isPveRound);
+    this.arena.setAtmosphere(state.level, state.isBossLevel, isLowHp, mod?.skyTint);
+    this.arena.setBossChestVisible(state.isBossLevel);
 
-      if (state.phase === 'prep' && state.round === 1) {
-        useGameStore.getState().pushBanner({
-          title: `${mod.icon} ${mod.name}`,
-          subtitle: mod.desc,
-          color: mod.color,
-          kind: 'modifier',
-        });
-      }
-      if (state.phase === 'round_result' && state.lastRoundSummary) {
-        const ws = state.lastRoundSummary.winnerSide;
-        if (ws === 0 || ws === 1) {
-          this.avatarHop[ws] = 1.0;
-          const loser: Side = ws === 0 ? 1 : 0;
-          this.vfx.spawnProjectile('px2/projectiles/holy-lance-flight', ws === 0 ? -8.3 : 8.3, -4.1, loser === 0 ? -8.3 : 8.3, -4.1, 0xfbbf24, 0.45);
-          AudioManager.playSfx('sfx_gate_hit');
-        }
+    if (isLowHp && !this.lastLowHp) {
+      this.lastLowHp = true;
+      this.pushBanner('BÁO ĐỘNG ĐỎ!', 'HP đội dưới 25 — Cố thủ sống sót!', '#ef4444', 'emote_heartBroken');
+      this.triggerShake(0.28, 0.2);
+    } else if (!isLowHp) {
+      this.lastLowHp = false;
+    }
+
+    if (this.lastPhase !== state.phase || this.lastLevel !== state.level) {
+      this.lastPhase = state.phase;
+      this.lastLevel = state.level;
+      AudioManager.playBgmForState(state.phase, state.level, state.isBossLevel, isLowHp);
+
+      if (state.phase === 'prep' && state.level === 1) {
+        this.pushBanner(mod.name, mod.desc, mod.color, mod.emote);
+      } else if (state.phase === 'prep' && state.isBossLevel && state.bossTitle) {
+        this.pushBanner(state.bossTitle, 'Hạ gục Boss để hồi +3 HP & mở Rương Kho Báu!', '#f43f5e', 'emote_alert');
+        AudioManager.playSfx('sfx_warning');
+      } else if (state.phase === 'round_result' && state.lastRoundSummary?.winnerSide === 0) {
+        this.avatarHop[0] = 1.0;
+        if (state.mode === 'coop') this.avatarHop[1] = 1.0;
+        AudioManager.playSfx('sfx_win', 0.5);
       }
     }
 
-    // Sync Tactician Avatars
+    // Sync compact Tactician Avatars at bottom-left / bottom-right
     for (const side of [0, 1] as Side[]) {
+      const active = state.players[side].active;
       const avDef = AVATAR_DEFS.find((a) => a.id === state.players[side].avatarId) ?? AVATAR_DEFS[0];
+      if (!active) {
+        if (this.avatarModels[side]) {
+          this.scene.remove(this.avatarModels[side]!.root);
+          AssetManager.releaseBeast(this.avatarModels[side]);
+          this.avatarModels[side] = null;
+          this.avatarUrls[side] = '';
+        }
+        continue;
+      }
       if (this.avatarUrls[side] !== avDef.model) {
         this.avatarUrls[side] = avDef.model;
         if (this.avatarModels[side]) {
@@ -293,86 +346,78 @@ export class EngineController {
           AssetManager.releaseBeast(this.avatarModels[side]);
           this.avatarModels[side] = null;
         }
-        void AssetManager.spawnBeast(avDef.model, 1.75, side === 0).then((m) => {
+        void AssetManager.spawnBeast(avDef.model, AVATAR_HEIGHT).then((m) => {
           if (this.avatarUrls[side] !== avDef.model) {
             AssetManager.releaseBeast(m);
             return;
           }
-          m.root.position.set(side === 0 ? -8.3 : 8.3, 0.45, -4.1);
+          m.root.position.set(side === 0 ? -7.35 : 7.35, 0.22, 6.95);
+          m.root.rotation.y = PREP_YAW_ALLY; // look UP toward the battlefield!
           this.scene.add(m.root);
           this.avatarModels[side] = m;
         });
       }
     }
 
-    // Outside combat, sync prep/lobby units
+    // FIX BUG 2: ALWAYS upsert & display local player's 12-slot 3D Bench in ALL phases including COMBAT!
+    const me = state.players[state.mySide];
+    const desiredBench = new Set<string>();
+    for (const bu of me.bench) {
+      desiredBench.add(bu.uid);
+      const bp = benchToWorld(bu.benchIndex);
+      this.upsertActor(bu.uid, bu.defId, bu.star, 0, state.mySide, true, false, bp.x, bp.z, PREP_YAW_ALLY, bu.items, false);
+    }
+    this.pruneActors(desiredBench, true);
+
+    // Outside combat, also sync ally board + upper-half enemy preview wave facing EACH OTHER!
     if (state.phase !== 'combat') {
-      this.activeTelegraphIds.clear();
-      const desired = new Set<string>();
+      const desiredBoard = new Set<string>();
       for (const side of [0, 1] as Side[]) {
-        const pl = state.players[side];
-        const list: OwnedUnit[] = [...pl.board, ...pl.bench];
-        for (const u of list) {
-          // Hide opponent bench details minimally if preferred, keep visible for scouting!
-          desired.add(u.uid);
-          const pos = u.location === 'board' ? boardToWorld(u.col, u.row) : benchToWorld(side, u.benchIndex);
-          this.upsertActor(u.uid, u.defId, u.star, side, pos.x, pos.z, side === 0 ? Math.PI / 2 : -Math.PI / 2, u.items, false);
+        if (!state.players[side].active) continue;
+        for (const u of state.players[side].board) {
+          desiredBoard.add(u.uid);
+          const wp = hexToWorld(u.col, u.row);
+          this.upsertActor(u.uid, u.defId, u.star, 0, side, false, false, wp.x, wp.z, PREP_YAW_ALLY, u.items, false);
         }
       }
-      this.pruneActors(desired);
+      for (const eu of state.nextEnemyWave) {
+        desiredBoard.add(eu.uid);
+        const wp = hexToWorld(eu.col, eu.row);
+        this.upsertActor(eu.uid, eu.defId, eu.star, 1, 2, false, eu.isBoss, wp.x, wp.z, PREP_YAW_ENEMY, eu.items, false);
+      }
+      this.pruneActors(desiredBoard, false);
 
-      // Async preload shop units so buying feels instant
-      const me = state.players[state.mySide];
-      const shopUrls = me.shop.map((s) => (s.defId ? getBeastModel(s.defId, 1) : '')).filter(Boolean);
-      if (shopUrls.length > 0) void AssetManager.preload(shopUrls);
+      // Prefetch shop portraits & GLBs smoothly
+      for (const s of me.shop) {
+        if (s.defId && !s.bought) PortraitCache.requestPortrait(s.defId);
+      }
     }
   }
 
   public syncCombatFrame(frame: CombatFrameSnapshot): void {
-    const store = useGameStore.getState();
-    const mySide = store.roomState?.mySide ?? 0;
-    store.setCombatHud(frame.t, frame.overtime, frame.spirit[mySide], frame.cooldowns[mySide], frame.damageMeter);
+    useGameStore.getState().setCombatHud(frame.t, frame.overtime, frame.damageMeter);
 
-    // Sync unit tuples
-    const aliveUids = new Set<string>();
-    for (const tup of frame.units) {
-      const [uid, side, defId, star, x, z, yaw, hp, maxHp, shield, mana, maxMana, animState, flags, items, isSum] = tup;
+    // ONLY update & prune board actors (isBench === false). Bench units remain 100% visible!
+    const aliveBoard = new Set<string>();
+    for (let i = 0; i < frame.units.length; i++) {
+      const tup = frame.units[i];
+      const [uid, team, ownerSide, defId, star, _col, _row, x, z, yaw, hp, maxHp, shield, mana, maxMana, animState, flags, items, isSum, isBoss] = tup;
       if (hp <= 0) continue;
-      aliveUids.add(uid);
-      const actor = this.upsertActor(uid, defId, star, side, x, z, yaw, items, isSum === 1);
-      actor.hp = hp;
-      actor.maxHp = maxHp;
-      if (actor.trailHp < hp) actor.trailHp = hp;
-      actor.shield = shield;
-      actor.mana = mana;
-      actor.maxMana = maxMana;
-      actor.animState = animState;
-      actor.flags = flags;
+      aliveBoard.add(uid);
+      const a = this.upsertActor(uid, defId, star, team, ownerSide, false, isBoss === 1, x, z, yaw, items, isSum === 1);
+      a.hp = hp;
+      a.maxHp = maxHp;
+      if (a.trailHp < hp) a.trailHp = hp;
+      a.shield = shield;
+      a.mana = mana;
+      a.maxMana = maxMana;
+      a.animState = animState;
+      a.flags = flags;
     }
-    this.pruneActors(aliveUids);
+    this.pruneActors(aliveBoard, false);
 
-    // Spawn 3D telegraphs for newly added ones
-    const curTg = new Set<string>();
-    for (const tg of frame.telegraphs) {
-      curTg.add(tg.id);
-      if (!this.activeTelegraphIds.has(tg.id)) {
-        this.activeTelegraphIds.add(tg.id);
-        this.vfx.spawnDecal(
-          tg.vfxKey,
-          tg.x,
-          tg.z,
-          tg.radius * TILE_SIZE * 2,
-          Math.max(0.3, tg.duration),
-          tg.side === mySide ? 0x38bdf8 : 0xef4444,
-          false
-        );
-      }
-    }
-    this.activeTelegraphIds = curTg;
-
-    // Handle combat delta events
-    for (const ev of frame.events) {
-      this.handleCombatEvent(ev);
+    for (let i = 0; i < frame.events.length; i++) {
+      this.handleCombatEvent(frame.events[i]);
     }
   }
 
@@ -381,100 +426,112 @@ export class EngineController {
       case 'attack': {
         if (ev.ranged && ev.projectileVfx) {
           this.vfx.spawnProjectile(ev.projectileVfx, ev.x, ev.z, ev.tx, ev.tz);
+        } else {
+          // Melee lunge juice!
+          const a = this.actors.get(ev.fromUid);
+          if (a) {
+            const dx = ev.tx - ev.x;
+            const dz = ev.tz - ev.z;
+            const d = Math.hypot(dx, dz) || 1;
+            a.lungeTimer = 0.14;
+            a.lungeDx = (dx / d) * 0.24;
+            a.lungeDz = (dz / d) * 0.24;
+          }
+          this.vfx.spawnBillboard('px2/melee/dual-claw-rend', (ev.x + ev.tx) * 0.5, 0.65, (ev.z + ev.tz) * 0.5, 0.65, 1.15, 0.22);
         }
         break;
       }
       case 'cast_skill': {
-        this.vfx.spawnDecal(ev.vfx, ev.tx, ev.tz, 2.8, 0.65);
-        this.vfx.spawnBillboard('px2/impacts/shockwave-ring', ev.x, 0.9, ev.z, 1.0, 2.2, 0.45);
+        this.vfx.spawnDecal(ev.vfx, ev.tx, ev.tz, ev.star === 3 ? 3.2 : 2.2, 0.65);
+        this.vfx.spawnBillboard('px2/impacts/shockwave-ring', ev.x, 0.7, ev.z, 0.9, ev.star === 3 ? 2.6 : 1.8, 0.42);
         break;
       }
-      case 'spell_impact': {
-        this.vfx.spawnPillar(ev.vfx, ev.x, ev.z, ev.radius * 1.4, 0.85);
-        this.vfx.spawnBillboard('px2/impacts/shockwave-ring', ev.x, 0.6, ev.z, 1.5, ev.radius * 2.5, 0.55);
-        if (ev.spellId === 'spell_w_aegis') this.vfx.spawnShieldDome(ev.x, ev.z, ev.radius * 1.2, 0xfde047, 1.3);
-        this.triggerShake(0.24, 0.2);
-        AudioManager.playSfx(ev.sfx);
+      case 'boss_stomp_warn': {
+        this.vfx.spawnDecal('px2/telegraphs/aoe-circle-warn', ev.x, ev.z, ev.radiusHex * HEX_RADIUS * 3.1, ev.delay, 0xef4444);
         break;
       }
-      case 'perfect_parry': {
-        this.vfx.spawnBillboard('px2/impacts/perfect-parry-flash', ev.x, 1.6, ev.z, 2.4, 3.8, 0.75, 0xfde047, 0.4);
-        this.spawnFloatingText(ev.x, 2.2, ev.z, `PHẢN ĐÒN! +${ev.bonusSpirit}`, '#fde047', true);
-        useGameStore.getState().pushBanner({
-          title: '🛡️ PHẢN ĐÒN HOÀN HẢO!',
-          subtitle: `${ev.spellCode} chặn trúng phép đối thủ (+${ev.bonusSpirit} Linh Lực)!`,
-          color: '#fde047',
-          kind: 'parry',
-        });
-        this.triggerShake(0.28, 0.22);
-        AudioManager.playSfx('sfx_shield_break');
+      case 'boss_stomp_hit': {
+        this.vfx.spawnBillboard('px2/impacts/ground-slam', ev.x, 0.6, ev.z, 1.4, 3.8, 0.55, 0xf97316);
+        this.triggerShake(0.32, 0.24);
+        AudioManager.playSfx('sfx_stomp');
         break;
       }
       case 'damage_pop': {
+        if (ev.targetUid && ev.kind !== 'heal' && ev.kind !== 'shield') {
+          const tgt = this.actors.get(ev.targetUid);
+          if (tgt) tgt.hitFlashTimer = 0.08; // crisp 80ms hit flash
+        }
+        if (ev.crit) {
+          this.vfx.spawnBillboard('px2/impacts/crit-hit', ev.x, 0.85, ev.z, 0.75, 1.45, 0.3, 0xfde047);
+        }
         const col =
-          ev.kind === 'physical'
-            ? '#fb923c'
-            : ev.kind === 'magic'
-              ? '#38bdf8'
-              : ev.kind === 'true'
-                ? '#f8fafc'
-                : ev.kind === 'shield'
-                  ? '#fde047'
-                  : '#4ade80';
-        const prefix = ev.kind === 'heal' ? '+' : ev.kind === 'shield' ? '🛡 ' : '';
-        const suffix = ev.counter ? ' ▲' : ev.crit ? '!' : '';
-        this.spawnFloatingText(ev.x, 1.75, ev.z, `${prefix}${ev.amount}${suffix}`, col, ev.crit);
+          ev.kind === 'physical' ? '#fb923c' : ev.kind === 'magic' ? '#38bdf8' : ev.kind === 'true' ? '#f8fafc' : ev.kind === 'shield' ? '#fde047' : '#4ade80';
+        this.spawnFloatingText(ev.x, 1.35, ev.z, `${ev.kind === 'heal' ? '+' : ''}${ev.amount}${ev.crit ? '!' : ''}`, col, ev.crit);
         break;
       }
       case 'death': {
-        this.vfx.spawnBillboard('px2/impacts/death-poof', ev.x, 0.9, ev.z, 1.2, 2.0, 0.5);
-        AudioManager.playSfx('sfx_pop', 0.45);
+        this.vfx.spawnBillboard('px2/impacts/death-poof', ev.x, 0.65, ev.z, 0.9, 1.7, 0.45);
+        AudioManager.playSfx(ev.isBoss ? 'sfx_boom' : 'sfx_pop', ev.isBoss ? 0.7 : 0.38);
+        if (ev.isBoss) this.triggerShake(0.4, 0.32);
         break;
       }
       case 'overtime': {
-        useGameStore.getState().pushBanner({
-          title: '⚡ CUỒNG NỘ OVERTIME!',
-          subtitle: '+100% Tốc Đánh · +100% Mana · -50% Hồi Máu',
-          color: '#ef4444',
-          kind: 'overtime',
-        });
-        this.triggerShake(0.3, 0.24);
+        this.pushBanner('CUỒNG NỘ!', '+100% Tốc Đánh · -50% Hồi Máu', '#ef4444', 'emote_exclamations');
         AudioManager.playSfx('sfx_warning');
         break;
       }
       case 'star_up': {
-        this.vfx.spawnDecal('px2/impacts/shockwave-ring', ev.x, ev.z, ev.star === 3 ? 4.4 : 3.1, 0.85, 0xfacc15);
-        this.vfx.spawnPillar('px2/ui/level-up', ev.x, ev.z, ev.star === 3 ? 2.5 : 1.8, 1.35, 0xfde047);
-        this.vfx.spawnBillboard('px2/ui/star-burst-pickup', ev.x, 1.65, ev.z, 1.9, 3.4, 0.85, 0xfbbf24);
-        // Converging energy beams into the merged unit
-        this.vfx.spawnProjectile('px2/projectiles/holy-lance-flight', ev.x - 1.6, ev.z - 1.2, ev.x, ev.z, 0xfde047, 0.26);
-        this.vfx.spawnProjectile('px2/projectiles/holy-lance-flight', ev.x + 1.6, ev.z + 1.2, ev.x, ev.z, 0x38bdf8, 0.26);
+        this.vfx.spawnDecal('px2/impacts/shockwave-ring', ev.x, ev.z, ev.star === 3 ? 4.2 : 2.8, 0.85, 0xfacc15);
+        this.vfx.spawnPillar('px2/ui/level-up', ev.x, ev.z, ev.star === 3 ? 2.2 : 1.5, 1.3, 0xfde047);
+        this.vfx.spawnBillboard('px2/ui/star-burst-pickup', ev.x, 1.45, ev.z, 1.6, 3.0, 0.8, 0xfbbf24);
+        this.vfx.spawnProjectile('px2/projectiles/holy-lance-flight', ev.x - 1.4, ev.z - 1.0, ev.x, ev.z, 0xfde047, 0.24);
+        this.vfx.spawnProjectile('px2/projectiles/holy-lance-flight', ev.x + 1.4, ev.z + 1.0, ev.x, ev.z, 0x38bdf8, 0.24);
         AudioManager.playSfx(ev.star === 3 ? 'sfx_upgrade_3' : 'sfx_upgrade_2');
-        this.triggerShake(ev.star === 3 ? 0.36 : 0.18, ev.star === 3 ? 0.28 : 0.14);
+        this.triggerShake(ev.star === 3 ? 0.36 : 0.16, ev.star === 3 ? 0.26 : 0.12);
+        if (ev.star === 3) {
+          const bName = BEAST_DEFS[ev.defId]?.name ?? ev.defId;
+          this.pushBanner(`ĐỘT PHÁ 3★!`, `${bName} đạt sức mạnh tối thượng!`, '#facc15', 'emote_stars');
+        }
         break;
       }
       case 'evolve': {
-        useGameStore.getState().pushBanner({
-          title: `🌟 TIẾN HÓA ${'★'.repeat(ev.star)}!`,
-          subtitle: `${ev.name} đã biến đổi sang hình thái mới!`,
-          color: ev.star === 3 ? '#f59e0b' : '#38bdf8',
-          kind: 'evolve',
-        });
+        if (ev.star === 2) {
+          this.pushBanner(`TIẾN HÓA 2★`, `${ev.name} đã biến hình!`, '#38bdf8', 'emote_star');
+        }
         break;
       }
-      case 'loot_drop': {
-        this.vfx.spawnPillar('px2/ui/loot-beam', ev.x, ev.z, 1.6, 1.6, 0xfbbf24);
+      case 'unit_sold': {
+        this.vfx.spawnBillboard('px2/ui/coin-pickup', ev.x, 0.9, ev.z, 1.0, 1.9, 0.55, 0xfacc15, 0.9);
+        this.spawnFloatingText(ev.x, 1.3, ev.z, `+${ev.gold}G`, '#facc15', true);
+        AudioManager.playSfx('sfx_payfee');
+        break;
+      }
+      case 'gold_gift': {
+        this.pushBanner(`HỖ TRỢ ĐỒNG ĐỘI`, `P${ev.fromSide + 1} gửi +${ev.amount}G cho P${ev.toSide + 1}!`, '#facc15', 'emote_cash');
         AudioManager.playSfx('sfx_gold');
         break;
       }
+      case 'loot_drop': {
+        this.vfx.spawnPillar('px2/ui/loot-beam', ev.x, ev.z, 1.7, 1.8, 0xfbbf24);
+        this.avatarHop[0] = 1.0;
+        AudioManager.playSfx('sfx_victory');
+        break;
+      }
     }
+  }
+
+  private pushBanner(title: string, subtitle: string, color: string, emote: string): void {
+    useGameStore.getState().pushBanner({ title, subtitle, color, emote });
   }
 
   private upsertActor(
     uid: string,
     defId: string,
     star: 1 | 2 | 3,
-    side: Side,
+    team: 0 | 1,
+    ownerSide: 0 | 1 | 2,
+    isBench: boolean,
+    isBoss: boolean,
     x: number,
     z: number,
     yaw: number,
@@ -495,31 +552,17 @@ export class EngineController {
       this.overlayLayer.appendChild(overlayEl);
 
       actor = {
-        uid,
-        defId,
-        star,
-        side,
-        modelUrl,
-        model: null,
-        loading: false,
-        x,
-        z,
-        tx: x,
-        tz: z,
-        yaw,
-        tyaw: yaw,
-        hp: 100,
-        maxHp: 100,
-        trailHp: 100,
-        shield: 0,
-        mana: 0,
-        maxMana: 100,
-        animState: 0,
-        flags: 0,
-        items,
-        isSummon,
+        uid, defId, star, team, ownerSide, isBench, isBoss, modelUrl,
+        model: null, loading: false,
+        x, z, tx: x, tz: z, yaw, tyaw: yaw,
+        hp: 100, maxHp: 100, trailHp: 100, shield: 0, mana: 0, maxMana: 100,
+        animState: 0, flags: 0, items, isSummon,
         phaseOffset: Math.random() * Math.PI * 2,
+        lungeTimer: 0, lungeDx: 0, lungeDz: 0, hitFlashTimer: 0,
         overlayEl,
+        lastStarText: '', lastItemText: '',
+        lastHpPct: -1, lastTrailPct: -1, lastShieldPct: -1, lastManaPct: -1,
+        lastShowBars: false,
       };
       this.actors.set(uid, actor);
       this.loadActorModel(actor);
@@ -528,6 +571,7 @@ export class EngineController {
       actor.tz = z;
       actor.tyaw = yaw;
       actor.items = items;
+      actor.isBench = isBench;
       if (actor.star !== star || actor.modelUrl !== modelUrl) {
         actor.star = star;
         actor.modelUrl = modelUrl;
@@ -549,17 +593,19 @@ export class EngineController {
     const pveDef = PVE_MONSTER_DEFS[actor.defId];
     const sumDef = SUMMON_DEFS[actor.defId];
     const baseScale = def?.baseScale ?? pveDef?.baseScale ?? sumDef?.baseScale ?? 1.0;
-    const starBoost = actor.star === 1 ? 1.0 : actor.star === 2 ? 1.15 : 1.32;
-    const targetH = 1.25 * baseScale * starBoost;
+    const bossBoost = actor.isBoss ? 1.28 : 1.0;
+    // 0.7x global beast scale * dramatic star scale (1.0 / 1.18 / 1.42)
+    const targetH = BASE_BEAST_HEIGHT * baseScale * STAR_SCALE_MULT[actor.star] * bossBoost;
     const url = actor.modelUrl;
 
-    void AssetManager.spawnBeast(url, targetH, actor.side === 0)
+    void AssetManager.spawnBeast(url, targetH)
       .then((model) => {
         if (!this.actors.has(actor.uid) || actor.modelUrl !== url) {
           AssetManager.releaseBeast(model);
           return;
         }
         model.root.position.set(actor.x, 0, actor.z);
+        model.root.rotation.y = actor.yaw;
         this.scene.add(model.root);
         actor.model = model;
         actor.loading = false;
@@ -569,8 +615,9 @@ export class EngineController {
       });
   }
 
-  private pruneActors(keep: Set<string>): void {
+  private pruneActors(keep: Set<string>, benchOnly: boolean): void {
     for (const [uid, actor] of this.actors.entries()) {
+      if (actor.isBench !== benchOnly) continue;
       if (keep.has(uid)) continue;
       if (actor.model) {
         this.scene.remove(actor.model.root);
@@ -584,14 +631,11 @@ export class EngineController {
   private spawnFloatingText(x: number, y: number, z: number, text: string, color: string, big = false): void {
     const slot = this.floatingPool.find((f) => !f.active) ?? this.floatingPool[0];
     slot.active = true;
-    slot.x = x;
-    slot.y = y;
-    slot.z = z;
-    slot.age = 0;
-    slot.duration = big ? 1.15 : 0.85;
+    slot.x = x; slot.y = y; slot.z = z;
+    slot.age = 0; slot.duration = big ? 1.05 : 0.78;
     slot.el.textContent = text;
     slot.el.style.color = color;
-    slot.el.style.fontSize = big ? '18px' : '13px';
+    slot.el.style.fontSize = big ? '17px' : '12px';
     slot.el.style.display = 'block';
   }
 
@@ -611,83 +655,126 @@ export class EngineController {
     const dt = Math.min(0.05, Math.max(0.001, rawDt));
     this.lastTime = now;
 
-    // Auto-lower DPR to 1.0 if frame time consistently > 22ms
-    if (!this.dprLowered && rawDt > 0) {
-      this.frameTimes.push(rawDt * 1000);
-      if (this.frameTimes.length >= 60) {
-        const avg = this.frameTimes.reduce((s, v) => s + v, 0) / this.frameTimes.length;
-        if (avg > 22) {
+    // Automatic Adaptive Quality: if average frameTime > 22.2ms (< 45 FPS) over ~90 frames, drop DPR & particles
+    if (!this.lowQualityActive && rawDt > 0 && rawDt < 0.25) {
+      this.frameSumMs += rawDt * 1000;
+      this.frameCount++;
+      if (this.frameCount >= 90) {
+        const avg = this.frameSumMs / this.frameCount;
+        if (avg > 22.2) {
           this.renderer.setPixelRatio(1.0);
-          this.dprLowered = true;
+          this.arena.setLowQualityMode(true);
+          this.lowQualityActive = true;
         }
-        this.frameTimes.length = 0;
+        this.frameSumMs = 0;
+        this.frameCount = 0;
       }
     }
 
     const st = useGameStore.getState().roomState;
-    const spirit: [number, number] = st ? [st.players[0].spirit, st.players[1].spirit] : [30, 30];
-    this.arena.update(dt, spirit);
+    const isCombat = st?.phase === 'combat';
+    this.arena.update(dt, now);
     this.vfx.update(dt);
+    this.auraAngle += dt * 1.4;
 
     // Camera micro-shake
-    const baseZ = this.camera.aspect < 1.6 ? 16.1 : 14.4;
-    const baseY = this.camera.aspect < 1.6 ? 17.7 : 15.8;
     if (this.shakeTime > 0) {
       this.shakeTime = Math.max(0, this.shakeTime - dt);
       this.camera.position.set(
         (Math.random() - 0.5) * this.shakeAmp,
-        baseY + (Math.random() - 0.5) * this.shakeAmp,
-        baseZ
+        this.baseCamY + (Math.random() - 0.5) * this.shakeAmp,
+        this.baseCamZ
       );
     } else {
-      this.camera.position.set(0, baseY, baseZ);
+      this.camera.position.set(0, this.baseCamY, this.baseCamZ);
     }
 
-    // Update avatars hop & mixer
+    // Compact Avatar breathing & celebration hop
     for (const side of [0, 1] as Side[]) {
       const av = this.avatarModels[side];
       if (!av) continue;
       if (av.mixer) av.mixer.update(dt);
-      const hop = this.avatarHop[side] > 0 ? Math.sin(this.avatarHop[side] * Math.PI) * 0.6 : 0;
-      if (this.avatarHop[side] > 0) this.avatarHop[side] = Math.max(0, this.avatarHop[side] - dt * 1.4);
-      av.root.position.y = 0.45 + hop + Math.sin(now * 0.002 + side) * 0.05;
+      const hop = this.avatarHop[side] > 0 ? Math.sin(this.avatarHop[side] * Math.PI) * 0.45 : 0;
+      if (this.avatarHop[side] > 0) this.avatarHop[side] = Math.max(0, this.avatarHop[side] - dt * 1.5);
+      av.root.position.y = 0.22 + hop + Math.sin(now * 0.003 + side) * 0.03;
     }
 
-    // Update actors & instanced blob shadows
     const cw = this.container.clientWidth;
     const ch = this.container.clientHeight;
     let shadowIdx = 0;
-    const isCombat = st?.phase === 'combat';
+    let auraIdx = 0;
+    const interp = Math.min(1, dt * 14);
+    const yawInterp = Math.min(1, dt * 16);
 
     for (const a of this.actors.values()) {
-      a.x += (a.tx - a.x) * Math.min(1, dt * 14);
-      a.z += (a.tz - a.z) * Math.min(1, dt * 14);
+      a.x += (a.tx - a.x) * interp;
+      a.z += (a.tz - a.z) * interp;
+      a.yaw += shortestAngleDelta(a.yaw, a.tyaw) * yawInterp;
       if (a.trailHp > a.hp) a.trailHp = Math.max(a.hp, a.trailHp - a.maxHp * 0.55 * dt);
+
+      let lx = 0;
+      let lz = 0;
+      if (a.lungeTimer > 0) {
+        a.lungeTimer = Math.max(0, a.lungeTimer - dt);
+        const s = Math.sin((a.lungeTimer / 0.14) * Math.PI);
+        lx = a.lungeDx * s;
+        lz = a.lungeDz * s;
+      }
 
       if (a.model) {
         if (a.model.mixer) a.model.mixer.update(dt);
-        // Procedural lively bob/lunge fallback so even static GLBs look alive
         const bob =
           a.animState === 1
-            ? Math.abs(Math.sin(now * 0.012 + a.phaseOffset)) * 0.2
-            : a.animState === 2
-              ? Math.sin(now * 0.025) * 0.12
-              : Math.sin(now * 0.003 + a.phaseOffset) * 0.04;
-        a.model.root.position.set(a.x, bob, a.z);
+            ? Math.abs(Math.sin(now * 0.013 + a.phaseOffset)) * 0.14
+            : Math.sin(now * 0.003 + a.phaseOffset) * 0.03;
+        a.model.root.position.set(a.x + lx, bob, a.z + lz);
+        a.model.root.rotation.y = a.yaw;
         const polyScale = (a.flags & UNIT_FLAG.POLYMORPH) !== 0 ? 0.6 : 1.0;
         a.model.root.scale.setScalar(polyScale);
+
+        // 80ms hit flash pulse
+        if (a.hitFlashTimer > 0) {
+          a.hitFlashTimer = Math.max(0, a.hitFlashTimer - dt);
+          if (a.hitFlashTimer > 0) {
+            for (let m = 0; m < a.model.materials.length; m++) {
+              a.model.materials[m].emissive.setHex(0xffffff);
+              a.model.materials[m].emissiveIntensity = 0.6;
+            }
+          } else {
+            for (let m = 0; m < a.model.materials.length; m++) {
+              a.model.materials[m].emissive.setHex(a.model.baseEmissive[m]);
+              a.model.materials[m].emissiveIntensity = 1.0;
+            }
+          }
+        }
       }
 
-      if (shadowIdx < 36) {
-        const sc = a.star === 3 ? 1.35 : a.star === 2 ? 1.15 : 1.0;
+      // Instanced blob shadow
+      if (shadowIdx < 48) {
+        const sc = (a.isBoss ? 1.4 : STAR_SCALE_MULT[a.star]) * (a.isBench ? 0.85 : 1.0);
         this.dummy.position.set(a.x, 0.015, a.z);
+        this.dummy.rotation.set(0, 0, 0);
         this.dummy.scale.setScalar(sc);
         this.dummy.updateMatrix();
         this.shadowMesh.setMatrixAt(shadowIdx++, this.dummy.matrix);
       }
 
-      // Project overhead HP/Star/Mana bar directly in DOM (outside React!)
-      this.projVec.set(a.x, 2.0 + (a.star - 1) * 0.25, a.z).project(this.camera);
+      // Instanced Star Aura (bright silver/cyan for 2★, rotating golden crown ring for 3★!)
+      if (a.star >= 2 && !a.isSummon && auraIdx < 40) {
+        const isThree = a.star === 3;
+        this.dummy.position.set(a.x, 0.032, a.z);
+        this.dummy.rotation.set(0, isThree ? this.auraAngle : 0, 0);
+        const pulse = isThree ? 1.05 + Math.sin(now * 0.006 + a.phaseOffset) * 0.08 : 0.9;
+        this.dummy.scale.setScalar(pulse * (a.isBoss ? 1.35 : 1.0));
+        this.dummy.updateMatrix();
+        this.auraMesh.setMatrixAt(auraIdx, this.dummy.matrix);
+        this.tmpColor.setHex(isThree ? 0xfacc15 : 0x38bdf8);
+        this.auraMesh.setColorAt(auraIdx, this.tmpColor);
+        auraIdx++;
+      }
+
+      // Projected DOM overhead HUD (dirty-checked for zero layout thrash!)
+      this.projVec.set(a.x, (a.isBoss ? 1.7 : 1.25) + (a.star - 1) * 0.18, a.z).project(this.camera);
       if (this.projVec.z >= 1) {
         a.overlayEl.style.display = 'none';
       } else {
@@ -696,39 +783,69 @@ export class EngineController {
         a.overlayEl.style.display = 'flex';
         a.overlayEl.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%)`;
 
-        const starEl = a.overlayEl.children[0] as HTMLDivElement;
-        starEl.textContent = a.isSummon ? '' : '★'.repeat(a.star);
-        starEl.style.color = a.star === 3 ? '#facc15' : a.star === 2 ? '#7dd3fc' : '#cbd5e1';
+        const starStr = a.isSummon ? '' : a.isBoss ? 'BOSS' : '★'.repeat(a.star);
+        if (a.lastStarText !== starStr) {
+          a.lastStarText = starStr;
+          const starEl = a.overlayEl.children[0] as HTMLDivElement;
+          starEl.textContent = starStr;
+          starEl.style.color = a.isBoss ? '#fb7185' : a.star === 3 ? '#facc15' : a.star === 2 ? '#7dd3fc' : '#cbd5e1';
+          starEl.style.fontWeight = a.isBoss || a.star === 3 ? '900' : '700';
+        }
 
+        const showBars = isCombat && !a.isBench;
         const hpWrap = a.overlayEl.children[1] as HTMLDivElement;
-        hpWrap.style.display = isCombat ? 'block' : 'none';
-        if (isCombat) {
-          const pct = Math.max(0, Math.min(100, (a.hp / Math.max(1, a.maxHp)) * 100));
-          const trPct = Math.max(0, Math.min(100, (a.trailHp / Math.max(1, a.maxHp)) * 100));
-          const shPct = Math.max(0, Math.min(100, (a.shield / Math.max(1, a.maxHp)) * 100));
-          const fill = hpWrap.children[1] as HTMLDivElement;
-          fill.style.width = `${pct}%`;
-          fill.style.background = a.side === 0 ? '#22d3ee' : '#f97316';
-          (hpWrap.children[0] as HTMLDivElement).style.width = `${trPct}%`;
-          (hpWrap.children[2] as HTMLDivElement).style.width = `${shPct}%`;
-        }
-
         const manaWrap = a.overlayEl.children[2] as HTMLDivElement;
-        manaWrap.style.display = isCombat && !a.isSummon ? 'block' : 'none';
-        if (isCombat && !a.isSummon) {
-          (manaWrap.children[0] as HTMLDivElement).style.width = `${Math.min(100, (a.mana / Math.max(1, a.maxMana)) * 100)}%`;
+        if (a.lastShowBars !== showBars) {
+          a.lastShowBars = showBars;
+          hpWrap.style.display = showBars ? 'block' : 'none';
+          manaWrap.style.display = showBars && !a.isSummon ? 'block' : 'none';
+        }
+        if (showBars) {
+          const pct = Math.round(Math.max(0, Math.min(100, (a.hp / Math.max(1, a.maxHp)) * 100)));
+          const trPct = Math.round(Math.max(0, Math.min(100, (a.trailHp / Math.max(1, a.maxHp)) * 100)));
+          const shPct = Math.round(Math.max(0, Math.min(100, (a.shield / Math.max(1, a.maxHp)) * 100)));
+          if (a.lastHpPct !== pct) {
+            a.lastHpPct = pct;
+            const fill = hpWrap.children[1] as HTMLDivElement;
+            fill.style.width = `${pct}%`;
+            fill.style.background = a.team === 1 ? '#f43f5e' : a.ownerSide === 1 ? '#f59e0b' : '#22d3ee';
+          }
+          if (a.lastTrailPct !== trPct) {
+            a.lastTrailPct = trPct;
+            (hpWrap.children[0] as HTMLDivElement).style.width = `${trPct}%`;
+          }
+          if (a.lastShieldPct !== shPct) {
+            a.lastShieldPct = shPct;
+            (hpWrap.children[2] as HTMLDivElement).style.width = `${shPct}%`;
+          }
+          if (!a.isSummon) {
+            const mpPct = Math.round(Math.min(100, (a.mana / Math.max(1, a.maxMana)) * 100));
+            if (a.lastManaPct !== mpPct) {
+              a.lastManaPct = mpPct;
+              (manaWrap.children[0] as HTMLDivElement).style.width = `${mpPct}%`;
+            }
+          }
         }
 
-        const itemsEl = a.overlayEl.children[3] as HTMLDivElement;
-        const itemText = a.items.map((id) => ITEM_DEFS[id]?.icon ?? '').join('');
-        if (itemsEl.textContent !== itemText) itemsEl.textContent = itemText;
+        const itemStr = a.items.map((id) => ITEM_DEFS[id]?.icon ?? '').join('');
+        if (a.lastItemText !== itemStr) {
+          a.lastItemText = itemStr;
+          (a.overlayEl.children[3] as HTMLDivElement).textContent = itemStr;
+        }
       }
     }
+
     this.shadowMesh.count = shadowIdx;
     this.shadowMesh.instanceMatrix.needsUpdate = true;
+    this.auraMesh.count = auraIdx;
+    if (auraIdx > 0) {
+      this.auraMesh.instanceMatrix.needsUpdate = true;
+      if (this.auraMesh.instanceColor) this.auraMesh.instanceColor.needsUpdate = true;
+    }
 
-    // Update floating damage text pool
-    for (const f of this.floatingPool) {
+    // Floating damage text pool
+    for (let i = 0; i < this.floatingPool.length; i++) {
+      const f = this.floatingPool[i];
       if (!f.active) continue;
       f.age += dt;
       if (f.age >= f.duration) {
@@ -737,34 +854,31 @@ export class EngineController {
         continue;
       }
       const p = f.age / f.duration;
-      this.projVec.set(f.x, f.y + p * 1.4, f.z).project(this.camera);
-      const sx = (this.projVec.x * 0.5 + 0.5) * cw;
-      const sy = (-this.projVec.y * 0.5 + 0.5) * ch;
-      f.el.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -50%)`;
-      f.el.style.opacity = String(1 - Math.pow(p, 2));
+      this.projVec.set(f.x, f.y + p * 1.15, f.z).project(this.camera);
+      f.el.style.transform = `translate3d(${(this.projVec.x * 0.5 + 0.5) * cw}px, ${(-this.projVec.y * 0.5 + 0.5) * ch}px, 0) translate(-50%, -50%)`;
+      f.el.style.opacity = String(1 - p * p);
     }
 
-    // Update 3D Tactician Emote bubbles
+    // Emote bubbles above compact bottom-edge Avatars
     const wallNow = Date.now();
     for (const side of [0, 1] as Side[]) {
       const bubble = this.emoteEls[side];
-      const em = st?.players[side].lastEmote;
-      if (em && wallNow - em.at < 3200) {
+      const em = st?.players[side].active ? st.players[side].lastEmote : null;
+      if (em && wallNow - em.at < 3000) {
         if (this.emoteLastAt[side] !== em.at) {
           this.emoteLastAt[side] = em.at;
-          const img = bubble.children[0] as HTMLImageElement;
-          img.src = `/assets/emotes/${em.id}`;
+          (bubble.children[0] as HTMLImageElement).src = `/assets/ui/emotes/${em.id}`;
         }
-        const bx = side === 0 ? -8.3 : 8.3;
-        this.projVec.set(bx, 2.85 + Math.sin(now * 0.006) * 0.08, -4.1).project(this.camera);
-        const sx = (this.projVec.x * 0.5 + 0.5) * cw;
-        const sy = (-this.projVec.y * 0.5 + 0.5) * ch;
+        this.projVec.set(side === 0 ? -7.35 : 7.35, 1.55 + Math.sin(now * 0.006) * 0.06, 6.95).project(this.camera);
         bubble.style.display = 'block';
-        bubble.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%)`;
+        bubble.style.transform = `translate3d(${(this.projVec.x * 0.5 + 0.5) * cw}px, ${(-this.projVec.y * 0.5 + 0.5) * ch}px, 0) translate(-50%, -100%)`;
       } else {
         bubble.style.display = 'none';
       }
     }
+
+    // Budgeted 1-portrait-per-frame offscreen render (never causes Shop Roll stutter!)
+    PortraitCache.processBudgetedTick();
 
     this.renderer.render(this.scene, this.camera);
   };
@@ -773,6 +887,7 @@ export class EngineController {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
     this.input.dispose();
+    PortraitCache.dispose();
     for (const a of this.actors.values()) {
       if (a.model) AssetManager.releaseBeast(a.model);
       a.overlayEl.remove();
@@ -785,5 +900,3 @@ export class EngineController {
     this.renderer.domElement.remove();
   }
 }
-
-export type { SpellSlot };

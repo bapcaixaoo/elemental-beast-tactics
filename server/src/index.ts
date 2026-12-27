@@ -28,7 +28,6 @@ export function createApp(roomManager: RoomManager) {
   const app = express();
   app.disable('x-powered-by');
 
-  // Gzip text/JS/CSS/HTML/JSON and GLB; skip already-compressed media to save 0.1 CPU on Render Free
   app.use(
     compression({
       filter: (req, res) => {
@@ -40,7 +39,6 @@ export function createApp(roomManager: RoomManager) {
     })
   );
 
-  // Health check for Render Free & Cold Start polling
   const healthHandler = (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).json(createHealthPayload(roomManager.rooms.size));
@@ -48,19 +46,16 @@ export function createApp(roomManager: RoomManager) {
   app.get('/healthz', healthHandler);
   app.get('/health', healthHandler);
 
-  // Static client dist with optimal Cache-Control headers
   if (fs.existsSync(CLIENT_DIST)) {
-    // Public synced game assets (/assets/models, /assets/vfx, /assets/audio, /assets/emotes) -> 1 day
     app.use(
       '/assets',
       express.static(path.join(CLIENT_DIST, 'assets'), {
         fallthrough: true,
         setHeaders: (res, filePath) => {
           const normalized = filePath.replace(/\\/g, '/');
-          if (/\/assets\/(models|vfx|audio|emotes)\//.test(normalized)) {
+          if (/\/assets\/(models|vfx|audio|emotes|ui)\//.test(normalized)) {
             res.setHeader('Cache-Control', 'public, max-age=86400');
           } else {
-            // Vite hashed bundles
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
           }
         },
@@ -78,7 +73,6 @@ export function createApp(roomManager: RoomManager) {
       })
     );
 
-    // SPA fallback for /r/:roomId and all non-API routes
     app.get('*', (req: Request, res: Response) => {
       if (req.path.startsWith('/ws') || req.path.startsWith('/assets/')) {
         res.status(404).end();
@@ -138,7 +132,6 @@ export function startServer(port = PORT, host = HOST) {
       }
 
       if (msg.type === 'hello') {
-        // Reconnect or join existing room
         const reqRoomId = msg.roomId?.toUpperCase().replace(/[^A-Z0-9]/g, '');
         if (reqRoomId) {
           let room = roomManager.getRoom(reqRoomId);
@@ -150,8 +143,7 @@ export function startServer(port = PORT, host = HOST) {
               room.attachClient(ws, existingSide, msg.name, msg.avatarId);
               return;
             }
-            // Empty slot available?
-            if (room.session.mode === 'pvp' && !room.clients[1]) {
+            if (room.session.mode === 'coop' && !room.clients[1]) {
               ws.room = room;
               ws.side = 1;
               room.attachClient(ws, 1, msg.name, msg.avatarId);
@@ -163,12 +155,11 @@ export function startServer(port = PORT, host = HOST) {
               room.attachClient(ws, 0, msg.name, msg.avatarId);
               return;
             }
-            ws.send(JSON.stringify({ type: 'error', message: 'Phòng đã đủ 2 người chơi!' }));
+            ws.send(JSON.stringify({ type: 'error', message: 'Phòng Co-op đã đủ 2 người chơi!' }));
             return;
           }
-          // Room not found -> if create flag provided, create it with preferred id
           if (msg.create) {
-            room = roomManager.createRoom(msg.create, msg.botDifficulty ?? 'tactical', reqRoomId) ?? undefined;
+            room = roomManager.createRoom(msg.create, reqRoomId) ?? undefined;
             if (!room) {
               ws.send(JSON.stringify({ type: 'error', message: 'Máy chủ đang đầy (tối đa 20 phòng). Thử lại sau!' }));
               return;
@@ -180,9 +171,8 @@ export function startServer(port = PORT, host = HOST) {
           }
         }
 
-        // Create a fresh room
         const mode = msg.create ?? 'solo';
-        const room = roomManager.createRoom(mode, msg.botDifficulty ?? 'tactical');
+        const room = roomManager.createRoom(mode);
         if (!room) {
           ws.send(JSON.stringify({ type: 'error', message: 'Máy chủ đang đầy (tối đa 20 phòng). Thử lại sau!' }));
           return;
@@ -222,7 +212,6 @@ export function startServer(port = PORT, host = HOST) {
   return { server, wss, roomManager };
 }
 
-// Run only when executed directly (not imported by tests)
 const isEntry =
   process.argv[1] &&
   path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));

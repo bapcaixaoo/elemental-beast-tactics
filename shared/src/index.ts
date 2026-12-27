@@ -1,6 +1,6 @@
 export * from './constants.js';
+export * from './hexMath.js';
 export * from './defs/traits.js';
-export * from './defs/spells.js';
 export * from './defs/items.js';
 export * from './defs/augments.js';
 export * from './defs/arenaModifiers.js';
@@ -8,6 +8,7 @@ export * from './defs/beasts.js';
 export * from './protocol.js';
 export * from './sim/rng.js';
 export * from './sim/combatMath.js';
+export * from './sim/WaveGenerator.js';
 export * from './sim/CombatSimulator.js';
 export * from './sim/GameSession.js';
 export * from './sim/BotAI.js';

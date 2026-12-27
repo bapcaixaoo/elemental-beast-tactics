@@ -7,47 +7,56 @@ import {
 } from '@ebt/shared';
 import { useGameStore } from '../store/gameStore';
 import { AudioManager } from '../audio/AudioManager';
+import { TraitIcon } from './TraitIcon';
+import { EmoteIcon } from './EmoteIcon';
 
+/**
+ * Ultra-minimal icon-only Left Rail:
+ * - Traits show ONLY <TraitIcon /> + count/next (ZERO trait name text on HUD!)
+ * - Full trait info appears cleanly in hover tooltip.
+ */
 export function LeftRail() {
   const st = useGameStore((s) => s.roomState);
   const draggingItemIndex = useGameStore((s) => s.draggingItemIndex);
   const draggingRemover = useGameStore((s) => s.draggingRemover);
   const setDraggingItemIndex = useGameStore((s) => s.setDraggingItemIndex);
   const setDraggingRemover = useGameStore((s) => s.setDraggingRemover);
-  const setHoveredItemPreview = useGameStore((s) => s.setHoveredItemPreview);
+  const setHoveredTooltip = useGameStore((s) => s.setHoveredTooltip);
 
   if (!st || st.phase === 'lobby') return null;
 
   const me = st.players[st.mySide];
-  const traits = countBoardTraits(me.board, me.emblemTrait);
+  const combinedBoard =
+    st.mode === 'coop' ? [...st.players[0].board, ...st.players[1].board] : me.board;
+  const traits = countBoardTraits(combinedBoard, me.emblemTrait);
 
   return (
     <div className="ebt-left-rail">
-      {/* Active Traits */}
-      <div className="panel ebt-rail-card ebt-interactive" style={{ flex: 1 }}>
-        <div style={{ fontSize: 10.5, fontWeight: 800, color: '#94a3b8', marginBottom: 5 }}>
-          TỘC & HỆ ({me.boardUnits}/{me.maxBoardUnits} THÚ)
-        </div>
+      {/* Icon-only Traits column */}
+      <div className="panel ebt-icon-rail ebt-interactive">
         {traits.length === 0 && (
-          <div style={{ fontSize: 11, color: '#64748b' }}>Đặt thú lên sân để kích hoạt cộng hưởng.</div>
+          <div style={{ textAlign: 'center', opacity: 0.5, padding: '6px 0' }}>
+            <EmoteIcon name="emote_dots3" size={16} />
+          </div>
         )}
         {traits.map((t) => {
           const def = ALL_TRAITS[t.id];
           const nextIdx = t.tier === 0 ? 0 : t.tier === 1 ? 1 : 2;
-          const tip = `${def.icon} ${def.name} (${t.count}/6)\n• 2: ${def.bonuses[0]}\n• 4: ${def.bonuses[1]}\n• 6: ${def.bonuses[2]}`;
+          const tip = `${def.name} (${t.count}/6)\n• (2) ${def.bonuses[0]}\n• (4) ${def.bonuses[1]}\n• (6) ${def.bonuses[2]}`;
           return (
             <div
               key={t.id}
-              className={`ebt-trait-row tier-${t.tier}`}
-              title={tip}
+              className={`ebt-trait-chip tier-${t.tier}`}
+              onMouseEnter={(e) =>
+                setHoveredTooltip({ text: tip, color: def.color, x: e.clientX + 14, y: e.clientY - 12 })
+              }
+              onMouseMove={(e) =>
+                setHoveredTooltip({ text: tip, color: def.color, x: e.clientX + 14, y: e.clientY - 12 })
+              }
+              onMouseLeave={() => setHoveredTooltip(null)}
             >
-              <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                <span>{def.icon}</span>
-                <span style={{ fontWeight: t.tier > 0 ? 700 : 500, color: t.tier > 0 ? '#f8fafc' : '#94a3b8' }}>
-                  {def.name}
-                </span>
-              </span>
-              <span style={{ fontSize: 10.5, fontWeight: 800, color: t.tier > 0 ? def.color : '#64748b' }}>
+              <TraitIcon id={t.id} size={18} />
+              <span className="cnt" style={{ color: t.tier > 0 ? def.color : '#94a3b8' }}>
                 {t.count}/{def.thresholds[nextIdx]}
               </span>
             </div>
@@ -55,36 +64,30 @@ export function LeftRail() {
         })}
       </div>
 
-      {/* Item / Sigil Bag + Remover */}
-      <div className="panel ebt-rail-card ebt-interactive" style={{ maxHeight: 168 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
-          <span style={{ fontSize: 10.5, fontWeight: 800, color: '#94a3b8' }}>KHO ẤN & TRANG BỊ</span>
-          <span style={{ fontSize: 10, color: '#facc15' }}>Chọn rồi click thú</span>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+      {/* Compact Item / Sigil Bag + Remover */}
+      {(me.items.length > 0 || me.removers > 0) && (
+        <div className="panel ebt-item-rail ebt-interactive">
           {me.items.map((itemId, idx) => {
             const def = ITEM_DEFS[itemId];
             const selected = draggingItemIndex === idx;
-            const previewList = isSigil(itemId)
+            const combos = isSigil(itemId)
               ? me.items
                   .filter((o, oi) => oi !== idx && isSigil(o) && o !== itemId)
                   .map((o) => {
                     const c = combineSigils(itemId, o);
-                    return c ? `${ITEM_DEFS[o].icon}→${ITEM_DEFS[c].name}` : '';
+                    return c ? `+ ${ITEM_DEFS[o].name.replace('Ấn ', '')} → ${ITEM_DEFS[c].name}` : '';
                   })
                   .filter(Boolean)
-                  .slice(0, 2)
-                  .join(' · ')
+                  .slice(0, 3)
+                  .join('\n')
               : def.passive ?? '';
+            const tip = `${def.name}\n${def.statsLabel}${combos ? `\n${combos}` : ''}`;
 
             return (
               <button
                 key={`${itemId}_${idx}`}
-                className="btn"
+                className="btn ebt-item-btn"
                 style={{
-                  padding: '6px 2px',
-                  fontSize: 16,
                   borderColor: selected ? '#facc15' : def.color,
                   background: selected ? 'rgba(250,204,21,0.22)' : 'rgba(15,23,42,0.9)',
                 }}
@@ -92,44 +95,42 @@ export function LeftRail() {
                   setDraggingItemIndex(selected ? null : idx);
                   AudioManager.playSfx('ui_select');
                 }}
-                onMouseEnter={(e) => {
-                  setHoveredItemPreview({
-                    text: `${def.icon} ${def.name}\n${def.statsLabel}${previewList ? `\n${previewList}` : ''}`,
-                    color: def.color,
-                    x: e.clientX + 12,
-                    y: e.clientY - 12,
-                  });
-                }}
-                onMouseLeave={() => setHoveredItemPreview(null)}
+                onMouseEnter={(e) =>
+                  setHoveredTooltip({ text: tip, color: def.color, x: e.clientX + 14, y: e.clientY - 24 })
+                }
+                onMouseLeave={() => setHoveredTooltip(null)}
               >
-                {def.icon}
+                <span style={{ fontSize: 15 }}>{def.icon}</span>
               </button>
             );
           })}
 
           {me.removers > 0 && (
             <button
-              className="btn"
-              title="Búa Tách Trang Bị — click chọn rồi click lên thú để tháo đồ"
+              className="btn ebt-item-btn"
               style={{
-                padding: '6px 2px',
-                fontSize: 13,
-                borderColor: draggingRemover ? '#facc15' : '#94a3b8',
-                background: draggingRemover ? 'rgba(250,204,21,0.22)' : undefined,
+                borderColor: draggingRemover ? '#facc15' : '#64748b',
+                background: draggingRemover ? 'rgba(250,204,21,0.22)' : 'rgba(15,23,42,0.9)',
               }}
               onClick={() => {
                 setDraggingRemover(!draggingRemover);
                 AudioManager.playSfx('ui_select');
               }}
+              onMouseEnter={(e) =>
+                setHoveredTooltip({
+                  text: `Búa Tách Trang Bị (${me.removers})\nChọn rồi click lên linh thú để tháo toàn bộ đồ.`,
+                  color: '#cbd5e1',
+                  x: e.clientX + 14,
+                  y: e.clientY - 24,
+                })
+              }
+              onMouseLeave={() => setHoveredTooltip(null)}
             >
-              🔨{me.removers}
+              <span style={{ fontSize: 11, fontWeight: 800 }}>x{me.removers}</span>
             </button>
           )}
         </div>
-        {me.items.length === 0 && (
-          <div style={{ fontSize: 10.5, color: '#64748b', marginTop: 4 }}>Chưa có ấn — săn Rương PvE R3/R7/R11!</div>
-        )}
-      </div>
+      )}
     </div>
   );
 }

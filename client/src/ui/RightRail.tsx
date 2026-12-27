@@ -1,26 +1,25 @@
-import { useState } from 'react';
 import { AUGMENT_DEFS, BEAST_DEFS } from '@ebt/shared';
 import { useGameStore } from '../store/gameStore';
 import { NetClient } from '../net/NetClient';
 import { AudioManager } from '../audio/AudioManager';
+import { EmoteIcon } from './EmoteIcon';
 
-const EMOTES = [
-  'emote_faceHappy.png',
-  'emote_laugh.png',
-  'emote_faceAngry.png',
-  'emote_faceSad.png',
-  'emote_exclamation.png',
-  'emote_heart.png',
-  'emote_star.png',
-  'emote_swirl.png',
+const QUICK_EMOTES = [
+  'emote_faceHappy',
+  'emote_laugh',
+  'emote_heart',
+  'emote_star',
+  'emote_alert',
+  'emote_faceSad',
 ];
 
+/** Minimalist Right Rail: Augment icon pills, collapsible Damage Meter, 6 quick Kenney Emotes */
 export function RightRail() {
   const st = useGameStore((s) => s.roomState);
   const damageMeter = useGameStore((s) => s.damageMeter);
-  const showChat = useGameStore((s) => s.showChat);
-  const setShowChat = useGameStore((s) => s.setShowChat);
-  const [chatText, setChatText] = useState('');
+  const showDamageMeter = useGameStore((s) => s.showDamageMeter);
+  const setShowDamageMeter = useGameStore((s) => s.setShowDamageMeter);
+  const setHoveredTooltip = useGameStore((s) => s.setHoveredTooltip);
 
   if (!st || st.phase === 'lobby') return null;
 
@@ -29,117 +28,90 @@ export function RightRail() {
 
   return (
     <div className="ebt-right-rail">
-      {/* Damage Meter */}
-      <div className="panel ebt-rail-card ebt-interactive" style={{ flex: 1 }}>
-        <div style={{ fontSize: 10.5, fontWeight: 800, color: '#94a3b8', marginBottom: 5 }}>
-          SÁT THƯƠNG VÒNG NÀY
-        </div>
-        {damageMeter.slice(0, 8).map((d) => {
-          const total = d.physical + d.magic + d.trueDmg;
-          const bName = BEAST_DEFS[d.defId]?.name ?? d.defId;
-          const pPct = (d.physical / maxDmg) * 100;
-          const mPct = (d.magic / maxDmg) * 100;
-          const tPct = (d.trueDmg / maxDmg) * 100;
-          return (
-            <div key={d.uid} style={{ marginBottom: 5 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5 }}>
-                <span style={{ color: d.side === st.mySide ? '#7dd3fc' : '#fdba74', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 125 }}>
-                  {bName} {'★'.repeat(d.star)}
-                </span>
-                <span style={{ fontWeight: 700 }}>{total}</span>
-              </div>
-              <div style={{ height: 5, background: 'rgba(2,6,23,0.7)', borderRadius: 3, overflow: 'hidden', display: 'flex' }}>
-                <div style={{ width: `${pPct}%`, background: '#f97316' }} />
-                <div style={{ width: `${mPct}%`, background: '#38bdf8' }} />
-                <div style={{ width: `${tPct}%`, background: '#f8fafc' }} />
-              </div>
-            </div>
-          );
-        })}
-        {damageMeter.length === 0 && (
-          <div style={{ fontSize: 11, color: '#64748b' }}>Chưa có dữ liệu giao tranh.</div>
-        )}
-      </div>
-
-      {/* Augments */}
-      <div className="panel ebt-rail-card ebt-interactive" style={{ maxHeight: 112 }}>
-        <div style={{ fontSize: 10.5, fontWeight: 800, color: '#94a3b8', marginBottom: 4 }}>CỔ VẬT ({me.augments.length}/3)</div>
-        {me.augments.length === 0 && <div style={{ fontSize: 10.5, color: '#64748b' }}>Nhận tại R1, R5, R9.</div>}
-        {me.augments.map((aid) => {
-          const def = AUGMENT_DEFS[aid];
-          return (
-            <div
-              key={aid}
-              title={def.desc}
-              style={{
-                fontSize: 11,
-                padding: '3px 6px',
-                borderRadius: 5,
-                marginBottom: 3,
-                background: 'rgba(15,23,42,0.75)',
-                borderLeft: `3px solid ${def.color}`,
-              }}
-            >
-              {def.icon} {def.name}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Emotes + Chat toggle */}
-      <div className="panel ebt-rail-card ebt-interactive" style={{ padding: 6 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-          <span style={{ fontSize: 10, fontWeight: 800, color: '#94a3b8' }}>BIỂU CẢM</span>
-          <button className="btn" style={{ padding: '1px 6px', fontSize: 10 }} onClick={() => setShowChat(!showChat)}>
-            💬 {showChat ? 'Ẩn' : 'Nhật ký'}
-          </button>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 3 }}>
-          {EMOTES.map((em) => (
-            <button
-              key={em}
-              className="btn"
-              style={{ padding: 2, display: 'flex', justifyContent: 'center' }}
-              onClick={() => {
-                NetClient.send({ type: 'send_emote', emoteId: em });
-                AudioManager.playSfx('ui_click');
-              }}
-            >
-              <img src={`/assets/emotes/${em}`} alt="" width={18} height={18} />
-            </button>
-          ))}
-        </div>
-        {showChat && (
-          <div style={{ marginTop: 5 }}>
-            <div style={{ maxHeight: 74, overflowY: 'auto', fontSize: 10, color: '#cbd5e1', marginBottom: 4 }}>
-              {st.chat.slice(-8).map((c) => (
-                <div key={c.id}>
-                  <b style={{ color: c.side === 'system' ? '#facc15' : '#38bdf8' }}>{c.sender}:</b> {c.text}
-                </div>
-              ))}
-            </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (chatText.trim()) {
-                  NetClient.send({ type: 'send_chat', text: chatText });
-                  setChatText('');
+      {/* Augment icon strip */}
+      {me.augments.length > 0 && (
+        <div className="panel ebt-aug-strip ebt-interactive">
+          {me.augments.map((aid) => {
+            const def = AUGMENT_DEFS[aid];
+            return (
+              <div
+                key={aid}
+                className="ebt-aug-pill"
+                style={{ borderColor: def.color }}
+                onMouseEnter={(e) =>
+                  setHoveredTooltip({
+                    text: `${def.name}\n${def.desc}`,
+                    color: def.color,
+                    x: Math.max(12, e.clientX - 250),
+                    y: e.clientY - 12,
+                  })
                 }
-              }}
-              style={{ display: 'flex', gap: 3 }}
-            >
-              <input
-                value={chatText}
-                onChange={(e) => setChatText(e.target.value)}
-                placeholder="Nhắn..."
-                style={{
-                  flex: 1, minWidth: 0, fontSize: 10.5, padding: '3px 5px', borderRadius: 4,
-                  border: '1px solid rgba(255,255,255,0.2)', background: '#0b1220', color: '#fff',
-                }}
-              />
-            </form>
+                onMouseLeave={() => setHoveredTooltip(null)}
+              >
+                <EmoteIcon name={def.emote} size={18} />
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Collapsible compact Damage Meter */}
+      <div className="panel ebt-meter-panel ebt-interactive">
+        <button
+          className="ebt-meter-toggle"
+          onClick={() => setShowDamageMeter(!showDamageMeter)}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <EmoteIcon name="emote_bars" size={14} />
+            <span>DMG</span>
+          </span>
+          <span style={{ fontSize: 10, color: '#94a3b8' }}>{showDamageMeter ? '−' : '+'}</span>
+        </button>
+
+        {showDamageMeter && (
+          <div style={{ marginTop: 4 }}>
+            {damageMeter.slice(0, 6).map((d) => {
+              const total = d.physical + d.magic + d.trueDmg;
+              const bName = BEAST_DEFS[d.defId]?.name ?? d.defId;
+              const barColor = d.team === 1 ? '#f43f5e' : d.ownerSide === 1 ? '#f59e0b' : '#22d3ee';
+              return (
+                <div key={d.uid} className="ebt-meter-row">
+                  <div className="ebt-meter-labels">
+                    <span className="name" style={{ color: barColor }}>
+                      {bName}
+                    </span>
+                    <span>{total}</span>
+                  </div>
+                  <div className="ebt-meter-track">
+                    <div
+                      className="ebt-meter-fill"
+                      style={{ width: `${(total / maxDmg) * 100}%`, background: barColor }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+            {damageMeter.length === 0 && (
+              <div style={{ fontSize: 10, color: '#64748b', textAlign: 'center', padding: '4px 0' }}>—</div>
+            )}
           </div>
         )}
+      </div>
+
+      {/* 6 Quick Kenney Emotes */}
+      <div className="panel ebt-emote-strip ebt-interactive">
+        {QUICK_EMOTES.map((em) => (
+          <button
+            key={em}
+            className="btn ebt-emote-btn"
+            onClick={() => {
+              NetClient.send({ type: 'send_emote', emoteId: `${em}.png` });
+              AudioManager.playSfx('ui_click');
+            }}
+          >
+            <EmoteIcon name={em} size={18} />
+          </button>
+        ))}
       </div>
     </div>
   );

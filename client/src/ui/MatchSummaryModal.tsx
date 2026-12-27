@@ -2,61 +2,73 @@ import { ALL_TRAITS, ARENA_MODIFIERS, BEAST_DEFS, SESSION_ACHIEVEMENTS } from '@
 import { useGameStore } from '../store/gameStore';
 import { NetClient } from '../net/NetClient';
 import { AudioManager } from '../audio/AudioManager';
+import { PortraitCache } from '../engine/PortraitCache';
+import { EmoteIcon } from './EmoteIcon';
+import { TraitIcon } from './TraitIcon';
 
 export function MatchSummaryModal() {
   const st = useGameStore((s) => s.roomState);
+  const highScore = useGameStore((s) => s.highScore);
   if (!st || st.phase !== 'game_over' || !st.matchSummary) return null;
 
   const sum = st.matchSummary;
-  const iWon = sum.winnerSide === st.mySide;
   const mod = ARENA_MODIFIERS[sum.arenaModifier];
   const mvpDef = sum.mvp ? BEAST_DEFS[sum.mvp.defId] : null;
-  const mySum = sum.players[st.mySide];
+  const mvpPortrait = mvpDef ? PortraitCache.getCached(mvpDef.id) : null;
+  const activePlayers = sum.players.filter((p) => p.active);
+  const maxTeamDmg = Math.max(1, ...activePlayers.map((p) => p.totalDamage));
+  const isNewRecord = sum.reachedLevel >= highScore && sum.reachedLevel > 0;
 
   return (
     <div className="ebt-modal-backdrop">
-      <div className="panel" style={{ width: 820, maxWidth: '94vw', padding: 24, textAlign: 'center', border: `2px solid ${iWon ? '#facc15' : '#ef4444'}` }}>
-        <div style={{ fontSize: 42, lineHeight: 1 }}>{iWon ? '🏆' : '💔'}</div>
-        <h1 style={{ margin: '6px 0 2px', color: iWon ? '#facc15' : '#f87171', fontSize: 28 }}>
-          {iWon ? 'CHIẾN THẮNG VINH QUANG!' : 'THẤT BẠI ĐÁNG TIẾC'}
+      <div className="panel" style={{ width: 800, maxWidth: '94vw', padding: 24, textAlign: 'center', border: '2px solid #facc15' }}>
+        <EmoteIcon name={isNewRecord ? 'emote_stars' : 'emote_heartBroken'} size={42} />
+        <h1 style={{ margin: '6px 0 2px', color: '#facc15', fontSize: 28 }}>
+          KỶ LỤC LEVEL {sum.reachedLevel}
         </h1>
-        <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 14 }}>
-          {sum.totalRounds} Round • {Math.floor(sum.durationSec / 60)}m {sum.durationSec % 60}s • {mod.icon} {mod.name}
+        <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
+          {isNewRecord && <span className="ebt-badge gold">KỶ LỤC MỚI!</span>}
+          <span>Boss đã hạ: <b style={{ color: '#fb7185' }}>{sum.bossesSlain}</b></span>
+          <span>Thời gian: {Math.floor(sum.durationSec / 60)}m {sum.durationSec % 60}s</span>
+          <span>{mod.name}</span>
         </div>
 
-        {/* MVP Spotlight */}
+        {/* MVP Beast Spotlight */}
         {sum.mvp && mvpDef && (
-          <div style={{ background: 'linear-gradient(90deg, rgba(250,204,21,0.16), rgba(56,189,248,0.14))', border: '1px solid #facc15', borderRadius: 10, padding: 10, marginBottom: 14 }}>
-            <div style={{ fontSize: 10.5, fontWeight: 800, color: '#facc15', letterSpacing: 1.5 }}>⭐ TƯỚNG MVP CỦA TRẬN ĐẤU</div>
-            <div style={{ fontSize: 17, fontWeight: 800 }}>
-              {mvpDef.name} {'★'.repeat(sum.mvp.star)} — <span style={{ color: '#fb923c' }}>{sum.mvp.totalDamage} sát thương</span> • {sum.mvp.kills} hạ gục
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, background: 'linear-gradient(90deg, rgba(250,204,21,0.16), rgba(56,189,248,0.12))', border: '1px solid #facc15', borderRadius: 10, padding: 10, marginBottom: 14 }}>
+            <div style={{ width: 52, height: 52, borderRadius: 8, overflow: 'hidden', border: '2px solid #facc15', background: '#070d18', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              {mvpPortrait ? <img src={mvpPortrait} alt={mvpDef.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <TraitIcon id={mvpDef.origin} size={28} />}
+            </div>
+            <div style={{ textAlign: 'left' }}>
+              <div style={{ fontSize: 10, fontWeight: 900, color: '#facc15', letterSpacing: 1.3 }}>MVP TOÀN TRẬN</div>
+              <div style={{ fontSize: 16, fontWeight: 800 }}>
+                {mvpDef.name} {'★'.repeat(sum.mvp.star)}
+              </div>
+              <div style={{ fontSize: 11.5, color: '#fb923c' }}>
+                {sum.mvp.totalDamage.toLocaleString()} sát thương • {sum.mvp.kills} hạ gục
+              </div>
             </div>
           </div>
         )}
 
-        {/* Both Players Final Boards */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14, textAlign: 'left' }}>
-          {sum.players.map((pl, sIdx) => (
-            <div
-              key={sIdx}
-              style={{
-                padding: 12,
-                borderRadius: 10,
-                background: 'rgba(15,23,42,0.8)',
-                border: `1px solid ${sum.winnerSide === sIdx ? '#facc15' : 'rgba(148,163,184,0.22)'}`,
-              }}
-            >
+        {/* Active Players Damage Comparison + Final Traits */}
+        <div style={{ display: 'grid', gridTemplateColumns: activePlayers.length === 2 ? '1fr 1fr' : '1fr', gap: 12, marginBottom: 14, textAlign: 'left' }}>
+          {activePlayers.map((pl, sIdx) => (
+            <div key={sIdx} style={{ padding: 12, borderRadius: 10, background: 'rgba(15,23,42,0.82)', border: `1px solid ${sIdx === 0 ? '#22d3ee' : '#f59e0b'}` }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <b style={{ fontSize: 14 }}>{sum.winnerSide === sIdx ? '👑 ' : ''}{pl.name}</b>
-                <span style={{ fontWeight: 800, color: pl.hp > 0 ? '#4ade80' : '#ef4444' }}>{pl.hp} HP</span>
+                <b style={{ fontSize: 14, color: sIdx === 0 ? '#22d3ee' : '#f59e0b' }}>{pl.name}</b>
+                <span style={{ fontWeight: 800, fontSize: 12 }}>{pl.totalDamage.toLocaleString()} DMG</span>
               </div>
-              <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 4 }}>
-                Thắng {pl.stats.roundsWon} · Chuỗi {pl.stats.maxStreak} · Tiến hóa 2★/3★: {pl.stats.evolutions2Star}/{pl.stats.evolutions3Star} · Phản đòn: {pl.stats.perfectParries}
+              <div style={{ height: 7, borderRadius: 4, background: 'rgba(2,6,23,0.7)', overflow: 'hidden', margin: '6px 0' }}>
+                <div style={{ height: '100%', width: `${(pl.totalDamage / maxTeamDmg) * 100}%`, background: sIdx === 0 ? '#22d3ee' : '#f59e0b' }} />
+              </div>
+              <div style={{ fontSize: 11, color: '#cbd5e1' }}>
+                Thắng {pl.stats.levelsWon} · Chuỗi {pl.stats.maxStreak} · 2★/3★: {pl.stats.evolutions2Star}/{pl.stats.evolutions3Star} · Quà Co-op: {pl.stats.goldGifted}G
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
                 {pl.finalTraits.filter((t) => t.tier > 0).map((t) => (
-                  <span key={t.id} style={{ fontSize: 10, padding: '2px 5px', borderRadius: 4, background: 'rgba(30,41,59,0.9)', color: ALL_TRAITS[t.id].color }}>
-                    {ALL_TRAITS[t.id].icon} {ALL_TRAITS[t.id].name} {t.count}
+                  <span key={t.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10, padding: '2px 5px', borderRadius: 4, background: 'rgba(30,41,59,0.9)', color: ALL_TRAITS[t.id].color }}>
+                    <TraitIcon id={t.id} size={12} /> {t.count}
                   </span>
                 ))}
               </div>
@@ -64,33 +76,30 @@ export function MatchSummaryModal() {
           ))}
         </div>
 
-        {/* Unlocked Achievements */}
-        {mySum.stats.achievements.length > 0 && (
-          <div style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: 11, color: '#94a3b8', marginBottom: 4 }}>THÀNH TỰU PHIÊN CHƠI ĐẠT ĐƯỢC</div>
-            <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 6 }}>
-              {mySum.stats.achievements.map((id) => {
-                const a = SESSION_ACHIEVEMENTS.find((x) => x.id === id);
-                if (!a) return null;
-                return (
-                  <span key={id} title={a.desc} style={{ padding: '4px 8px', borderRadius: 6, background: 'rgba(250,204,21,0.18)', border: '1px solid #facc15', fontSize: 11.5, fontWeight: 700 }}>
-                    {a.icon} {a.name}
-                  </span>
-                );
-              })}
-            </div>
+        {/* Achievements */}
+        {activePlayers[0]?.stats.achievements.length > 0 && (
+          <div style={{ marginBottom: 14, display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 6 }}>
+            {activePlayers[0].stats.achievements.map((id) => {
+              const a = SESSION_ACHIEVEMENTS.find((x) => x.id === id);
+              if (!a) return null;
+              return (
+                <span key={id} title={a.desc} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 8px', borderRadius: 6, background: 'rgba(250,204,21,0.16)', border: '1px solid #facc15', fontSize: 11, fontWeight: 700 }}>
+                  <EmoteIcon name={a.emote} size={14} /> {a.name}
+                </span>
+              );
+            })}
           </div>
         )}
 
         <button
           className="btn btn-gold"
-          style={{ padding: '10px 30px', fontSize: 15 }}
+          style={{ padding: '10px 30px', fontSize: 15, display: 'inline-flex', alignItems: 'center', gap: 8 }}
           onClick={() => {
             AudioManager.playSfx('sfx_wave_horn');
             NetClient.send({ type: 'rematch' });
           }}
         >
-          🔄 TÁI ĐẤU NGAY (1 CHẠM)
+          <EmoteIcon name="emote_star" size={18} /> TÁI ĐẤU NGAY (1 CHẠM)
         </button>
       </div>
     </div>

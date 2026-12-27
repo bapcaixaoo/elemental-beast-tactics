@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 import {
   BENCH_SIZE,
-  SPELL_DEFS,
-  TILE_SIZE,
   benchToWorld,
-  boardToWorld,
+  hexToWorld,
+  isAllyPrepHex,
   worldToBench,
-  worldToBoard,
-  type SpellSlot,
+  worldToHex,
+  type HexCoord,
 } from '@ebt/shared';
 import { useGameStore } from '../store/gameStore';
 import { AudioManager } from '../audio/AudioManager';
@@ -21,12 +20,12 @@ export interface InputCallbacks {
   sendEquipItem: (itemIndex: number, uid: string) => void;
   sendUseRemover: (uid: string) => void;
   sendToggleReady: () => void;
-  sendCastSpell: (slot: SpellSlot, x: number, z: number, targetUid?: string) => void;
   onHoverUnitChange: (uid: string | null, sx: number, sy: number) => void;
-  onHighlightBoard: (pos: { x: number; z: number } | null, rangeTiles?: number, spellColor?: string) => void;
+  onHighlightHex: (pos: { x: number; z: number } | null, color?: number) => void;
+  onShowValidDrops: (show: boolean) => void;
 }
 
-/** O(1) Mathematical Plane(y=0) raycaster — strictly NO intersectObjects(scene.children, true)! */
+/** O(1) Plane(y=0) -> cubeRound Hex Raycaster (ZERO intersectObjects(scene.children)!) */
 export class InputController {
   private raycaster = new THREE.Raycaster();
   private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -60,17 +59,25 @@ export class InputController {
     const st = useGameStore.getState().roomState;
     if (!st) return null;
     const me = st.players[st.mySide];
-    const bCell = worldToBoard(worldX, worldZ);
-    if (bCell) {
-      const u = me.board.find((x) => x.col === bCell.col && x.row === bCell.row);
-      if (u) return u.uid;
-    }
-    const benchIdx = worldToBench(worldX, worldZ, st.mySide);
+
+    const benchIdx = worldToBench(worldX, worldZ);
     if (benchIdx !== null) {
-      const u = me.bench.find((x) => x.benchIndex === benchIdx);
-      if (u) return u.uid;
+      const bu = me.bench.find((x) => x.benchIndex === benchIdx);
+      if (bu) return bu.uid;
+    }
+
+    if (st.phase === 'prep') {
+      const h = worldToHex(worldX, worldZ);
+      if (h) {
+        const u = me.board.find((x) => x.col === h.col && x.row === h.row);
+        if (u) return u.uid;
+      }
     }
     return null;
+  }
+
+  private getHoveredHex(worldX: number, worldZ: number): HexCoord | null {
+    return worldToHex(worldX, worldZ);
   }
 
   private onPointerMove = (e: PointerEvent) => {
@@ -78,35 +85,28 @@ export class InputController {
     if (!pt) {
       this.hoveredUid = null;
       this.cb.onHoverUnitChange(null, 0, 0);
-      this.cb.onHighlightBoard(null);
-      return;
-    }
-    const store = useGameStore.getState();
-    if (store.activeSpellSlot && store.roomState) {
-      const spId = store.roomState.players[store.roomState.mySide].spells[store.activeSpellSlot];
-      const sp = SPELL_DEFS[spId];
-      this.cb.onHighlightBoard({ x: pt.x, z: pt.z }, sp?.radius ?? 1.8, sp?.color ?? '#f97316');
+      this.cb.onHighlightHex(null);
       return;
     }
 
+    const store = useGameStore.getState();
+    const st = store.roomState;
     const uid = this.findMyUnitAt(pt.x, pt.z);
-    if (uid !== this.hoveredUid) {
-      this.hoveredUid = uid;
-    }
+    if (uid !== this.hoveredUid) this.hoveredUid = uid;
     this.cb.onHoverUnitChange(uid, e.clientX, e.clientY);
 
-    const bCell = worldToBoard(pt.x, pt.z);
-    if (bCell && store.roomState) {
-      const wp = boardToWorld(bCell.col, bCell.row);
-      this.cb.onHighlightBoard({ x: wp.x, z: wp.z });
-    } else if (store.roomState) {
-      const bi = worldToBench(pt.x, pt.z, store.roomState.mySide);
-      if (bi !== null && bi < BENCH_SIZE) {
-        const bp = benchToWorld(store.roomState.mySide, bi);
-        this.cb.onHighlightBoard({ x: bp.x, z: bp.z });
-      } else {
-        this.cb.onHighlightBoard(null);
-      }
+    const h = this.getHoveredHex(pt.x, pt.z);
+    if (h && st) {
+      const wp = hexToWorld(h.col, h.row);
+      const valid = st.phase === 'prep' && isAllyPrepHex(h.col, h.row, st.mySide, st.mode);
+      this.cb.onHighlightHex(wp, valid ? 0x22d3ee : 0x94a3b8);
+      return;
+    }
+    const bi = worldToBench(pt.x, pt.z);
+    if (bi !== null && bi < BENCH_SIZE) {
+      this.cb.onHighlightHex(benchToWorld(bi), 0xfacc15);
+    } else {
+      this.cb.onHighlightHex(null);
     }
   };
 
@@ -116,13 +116,11 @@ export class InputController {
     const st = store.roomState;
     if (!st) return;
 
-    // Right click cancels targeting / selection
     if (e.button === 2) {
-      store.setActiveSpellSlot(null);
       store.setSelectedUnitUid(null);
       store.setDraggingItemIndex(null);
       store.setDraggingRemover(false);
-      this.cb.onHighlightBoard(null);
+      this.cb.onShowValidDrops(false);
       return;
     }
     if (e.button !== 0) return;
@@ -130,16 +128,9 @@ export class InputController {
     const pt = this.getGroundPoint(e.clientX, e.clientY);
     if (!pt) return;
 
-    // Active Tamer Spell cast
-    if (store.activeSpellSlot && st.phase === 'combat') {
-      this.cb.sendCastSpell(store.activeSpellSlot, pt.x, pt.z);
-      store.setActiveSpellSlot(null);
-      this.cb.onHighlightBoard(null);
-      return;
-    }
-
-    // Equip item / remover click target
     const clickedUid = this.findMyUnitAt(pt.x, pt.z);
+
+    // Equip item / remover click target (board+bench in prep, bench-only in combat)
     if (store.draggingItemIndex !== null && clickedUid) {
       this.cb.sendEquipItem(store.draggingItemIndex, clickedUid);
       store.setDraggingItemIndex(null);
@@ -153,34 +144,34 @@ export class InputController {
       return;
     }
 
-    if (st.phase !== 'prep') return;
+    if (st.phase !== 'prep' && st.phase !== 'combat') return;
 
-    // Click-to-select & click-to-move/swap (great on laptop trackpads!)
+    // Click-to-select & click-to-move/swap
     if (store.selectedUnitUid) {
-      const bCell = worldToBoard(pt.x, pt.z);
-      if (bCell) {
-        const minCol = st.mySide === 0 ? 0 : 4;
-        const maxCol = st.mySide === 0 ? 3 : 7;
-        if (bCell.col >= minCol && bCell.col <= maxCol) {
-          this.cb.sendMoveUnit(store.selectedUnitUid, 'board', bCell.col, bCell.row);
-          AudioManager.playSfx('sfx_place');
-        }
-        store.setSelectedUnitUid(null);
-        return;
-      }
-      const bi = worldToBench(pt.x, pt.z, st.mySide);
+      const bi = worldToBench(pt.x, pt.z);
       if (bi !== null) {
         this.cb.sendMoveUnit(store.selectedUnitUid, 'bench', undefined, undefined, bi);
         AudioManager.playSfx('sfx_place');
         store.setSelectedUnitUid(null);
+        this.cb.onShowValidDrops(false);
         return;
       }
+
+      if (st.phase === 'prep') {
+        const h = worldToHex(pt.x, pt.z);
+        if (h && isAllyPrepHex(h.col, h.row, st.mySide, st.mode)) {
+          this.cb.sendMoveUnit(store.selectedUnitUid, 'board', h.col, h.row);
+          AudioManager.playSfx('sfx_place');
+        }
+      }
       store.setSelectedUnitUid(null);
+      this.cb.onShowValidDrops(false);
     } else if (clickedUid) {
       store.setSelectedUnitUid(clickedUid);
       this.dragStartUid = clickedUid;
       this.dragStartX = e.clientX;
       this.dragStartY = e.clientY;
+      this.cb.onShowValidDrops(st.phase === 'prep');
       AudioManager.playSfx('ui_select');
     }
   };
@@ -190,30 +181,31 @@ export class InputController {
     const moved = Math.hypot(e.clientX - this.dragStartX, e.clientY - this.dragStartY);
     const uid = this.dragStartUid;
     this.dragStartUid = null;
-    if (moved < 10) return; // Keep click-to-select behavior for trackpad taps
+    if (moved < 10) return;
 
     const store = useGameStore.getState();
     const st = store.roomState;
-    if (!st || st.phase !== 'prep') return;
+    if (!st || (st.phase !== 'prep' && st.phase !== 'combat')) return;
     const pt = this.getGroundPoint(e.clientX, e.clientY);
     if (!pt) return;
 
-    const bCell = worldToBoard(pt.x, pt.z);
-    if (bCell) {
-      const minCol = st.mySide === 0 ? 0 : 4;
-      const maxCol = st.mySide === 0 ? 3 : 7;
-      if (bCell.col >= minCol && bCell.col <= maxCol) {
-        this.cb.sendMoveUnit(uid, 'board', bCell.col, bCell.row);
-        AudioManager.playSfx('sfx_place');
-      }
-      store.setSelectedUnitUid(null);
-      return;
-    }
-    const bi = worldToBench(pt.x, pt.z, st.mySide);
+    const bi = worldToBench(pt.x, pt.z);
     if (bi !== null) {
       this.cb.sendMoveUnit(uid, 'bench', undefined, undefined, bi);
       AudioManager.playSfx('sfx_place');
       store.setSelectedUnitUid(null);
+      this.cb.onShowValidDrops(false);
+      return;
+    }
+
+    if (st.phase === 'prep') {
+      const h = worldToHex(pt.x, pt.z);
+      if (h && isAllyPrepHex(h.col, h.row, st.mySide, st.mode)) {
+        this.cb.sendMoveUnit(uid, 'board', h.col, h.row);
+        AudioManager.playSfx('sfx_place');
+        store.setSelectedUnitUid(null);
+        this.cb.onShowValidDrops(false);
+      }
     }
   };
 
@@ -229,17 +221,23 @@ export class InputController {
     const key = e.key.toLowerCase();
 
     if (key === 'escape') {
-      store.setActiveSpellSlot(null);
       store.setSelectedUnitUid(null);
       store.setDraggingItemIndex(null);
       store.setDraggingRemover(false);
-      store.setCompendiumOpen(false);
-      this.cb.onHighlightBoard(null);
+      store.setCodexOpen(false);
+      this.cb.onShowValidDrops(false);
+      return;
+    }
+
+    // Codex Book hotkey works in Lobby AND In-Match!
+    if (key === 'b' || key === 'i') {
+      store.setCodexOpen(!store.codexOpen);
+      AudioManager.playSfx(store.codexOpen ? 'ui_close' : 'ui_open');
       return;
     }
 
     if (key === 'm') {
-      store.setBgmMuted(!store.bgmMuted);
+      store.setAudioMuted(!store.audioMuted);
       AudioManager.applyVolumes();
       return;
     }
@@ -248,11 +246,8 @@ export class InputController {
       return;
     }
     if (key === 'f') {
-      if (!document.fullscreenElement) {
-        void document.documentElement.requestFullscreen?.();
-      } else {
-        void document.exitFullscreen?.();
-      }
+      if (!document.fullscreenElement) void document.documentElement.requestFullscreen?.();
+      else void document.exitFullscreen?.();
       return;
     }
 
@@ -268,41 +263,37 @@ export class InputController {
       return;
     }
 
-    if (['1', '2', '3', '4', '5'].includes(key)) {
-      if (st.phase === 'prep') {
+    // Economy & Bench shortcuts UNLOCKED in BOTH prep and combat!
+    if (st.phase === 'prep' || st.phase === 'combat') {
+      if (['1', '2', '3', '4', '5'].includes(key)) {
         this.cb.sendBuyShop(Number(key) - 1);
+        return;
       }
-      return;
-    }
-
-    if (key === 'd') {
-      if (st.phase === 'prep') this.cb.sendRoll();
-      return;
-    }
-    if (key === 'g') {
-      if (st.phase === 'prep') this.cb.sendBuyXp();
-      return;
-    }
-    if (key === 's') {
-      const uid = this.hoveredUid ?? store.selectedUnitUid;
-      if (st.phase === 'prep' && uid) {
+      if (key === 'd') {
+        this.cb.sendRoll();
+        return;
+      }
+      if (key === 'g') {
+        this.cb.sendBuyXp();
+        return;
+      }
+      if (key === 'e' || key === 'x') {
+        const uid = this.hoveredUid ?? store.selectedUnitUid;
+        if (!uid) return;
         const me = st.players[st.mySide];
         const unit = [...me.board, ...me.bench].find((u) => u.uid === uid);
-        if (unit && unit.star === 3 && !e.shiftKey) {
-          store.showError('Giữ Shift + S để bán Linh Thú 3★!');
+        if (!unit) return;
+        if (st.phase === 'combat' && unit.location !== 'bench') {
+          store.showError('Trong giao tranh chỉ bán được thú trên Hàng Chờ!');
+          return;
+        }
+        if (unit.star === 3 && !e.shiftKey) {
+          store.showError('Giữ Shift + E/X để bán Linh Thú 3★!');
           return;
         }
         this.cb.sendSellUnit(uid);
         store.setSelectedUnitUid(null);
-      }
-      return;
-    }
-
-    if (key === 'q' || key === 'w' || key === 'e') {
-      if (st.phase === 'combat') {
-        const slot = key.toUpperCase() as SpellSlot;
-        store.setActiveSpellSlot(store.activeSpellSlot === slot ? null : slot);
-        AudioManager.playSfx('ui_switch');
+        this.cb.onShowValidDrops(false);
       }
     }
   };
@@ -323,5 +314,3 @@ export class InputController {
     window.removeEventListener('keydown', this.onKeyDown);
   }
 }
-
-export { TILE_SIZE };

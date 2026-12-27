@@ -1,26 +1,19 @@
 import { useEffect, useState } from 'react';
-import { ARENA_MODIFIERS } from '@ebt/shared';
+import { COMBAT_MAX_SEC, LOW_HP_WARNING } from '@ebt/shared';
 import { useGameStore } from '../store/gameStore';
 import { NetClient } from '../net/NetClient';
 import { AudioManager } from '../audio/AudioManager';
+import { EmoteIcon } from './EmoteIcon';
 
 export function TopBar() {
   const st = useGameStore((s) => s.roomState);
-  const combatOvertime = useGameStore((s) => s.combatOvertime);
   const combatClock = useGameStore((s) => s.combatClock);
-  const bgmMuted = useGameStore((s) => s.bgmMuted);
-  const sfxMuted = useGameStore((s) => s.sfxMuted);
-  const bgmVolume = useGameStore((s) => s.bgmVolume);
-  const sfxVolume = useGameStore((s) => s.sfxVolume);
-  const graphicsQuality = useGameStore((s) => s.graphicsQuality);
-  const setBgmMuted = useGameStore((s) => s.setBgmMuted);
-  const setSfxMuted = useGameStore((s) => s.setSfxMuted);
-  const setBgmVolume = useGameStore((s) => s.setBgmVolume);
-  const setSfxVolume = useGameStore((s) => s.setSfxVolume);
-  const setGraphicsQuality = useGameStore((s) => s.setGraphicsQuality);
-  const setCompendiumOpen = useGameStore((s) => s.setCompendiumOpen);
+  const combatOvertime = useGameStore((s) => s.combatOvertime);
+  const audioMuted = useGameStore((s) => s.audioMuted);
+  const setAudioMuted = useGameStore((s) => s.setAudioMuted);
+  const codexOpen = useGameStore((s) => s.codexOpen);
+  const setCodexOpen = useGameStore((s) => s.setCodexOpen);
 
-  const [audioOpen, setAudioOpen] = useState(false);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 250);
@@ -32,197 +25,133 @@ export function TopBar() {
   const p0 = st.players[0];
   const p1 = st.players[1];
   const me = st.players[st.mySide];
-  const mod = ARENA_MODIFIERS[st.arenaModifier];
+  const isLowHp = st.teamHp <= LOW_HP_WARNING;
   const secLeft =
     st.phase === 'combat'
-      ? Math.max(0, Math.ceil(35 - combatClock))
+      ? Math.max(0, Math.ceil(COMBAT_MAX_SEC - combatClock))
       : Math.max(0, Math.ceil((st.phaseEndsAt - now) / 1000));
 
   const phaseLabel =
     st.phase === 'augment'
-      ? 'CHỌN CỔ VẬT'
+      ? 'CỔ VẬT'
       : st.phase === 'prep'
-        ? st.isPveRound
-          ? 'CHUẨN BỊ (KHO BÁU)'
-          : 'CHUẨN BỊ'
+        ? 'CHUẨN BỊ'
         : st.phase === 'combat'
           ? combatOvertime
-            ? '⚡ CUỒNG NỘ'
-            : st.isPveRound
-              ? 'ĐÁNH KHO BÁU'
-              : 'GIAO TRANH'
+            ? 'CUỒNG NỘ'
+            : 'GIAO TRANH'
           : st.phase === 'round_result'
             ? 'KẾT QUẢ'
             : 'KẾT THÚC';
 
   return (
     <div className="panel ebt-topbar">
-      {/* P1 */}
-      <div className="ebt-player-chip">
-        <span className="ebt-hp-badge" style={{ color: p0.hp <= 25 ? '#ef4444' : '#22d3ee' }}>
-          ❤️ {p0.hp}
-        </span>
-        <div>
-          <div style={{ fontSize: 12, fontWeight: 700, color: '#e2e8f0' }}>{p0.name}</div>
-          <div style={{ fontSize: 10, color: '#94a3b8' }}>
-            Lv {p0.level} · {p0.streak > 0 ? `🔥+${p0.streak}` : p0.streak < 0 ? `❄️${p0.streak}` : '—'} ·{' '}
-            <span style={{ color: '#facc15' }}>{p0.gold}G</span>
-          </div>
+      {/* Left: Team HP + P1/P2 compact slot chips */}
+      <div className="ebt-topbar-group">
+        <div className={`ebt-hp-pill ${isLowHp ? 'low' : ''}`} title="HP Chung Của Đội (Chơi tới 0 HP)">
+          <EmoteIcon name={isLowHp ? 'emote_heartBroken' : 'emote_heart'} size={16} />
+          <span>{st.teamHp}</span>
         </div>
+
+        <div className={`ebt-pchip ${st.mySide === 0 ? 'me' : ''}`}>
+          <span className="dot p1" />
+          <span>{p0.name}</span>
+          <span className="muted">
+            {p0.usedBoardSlots}/{p0.maxBoardSlots}
+          </span>
+        </div>
+
+        {st.mode === 'coop' && (
+          <div className={`ebt-pchip ${st.mySide === 1 ? 'me' : ''}`}>
+            <span className="dot p2" />
+            <span>{p1.name}</span>
+            <span className="muted">
+              {p1.usedBoardSlots}/{p1.maxBoardSlots}
+            </span>
+          </div>
+        )}
       </div>
 
-      {/* Center Clock & Modifier */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <div
-          title={mod.desc}
-          style={{
-            padding: '3px 8px',
-            borderRadius: 6,
-            fontSize: 11,
-            fontWeight: 700,
-            background: 'rgba(15,23,42,0.85)',
-            border: `1px solid ${mod.color}`,
-            color: mod.color,
-          }}
-        >
-          {mod.icon} {mod.name}
+      {/* Center: Endless Level + Timer + Ready */}
+      <div className="ebt-topbar-group">
+        <div className={`ebt-level-pill ${st.isBossLevel ? 'boss' : ''} ${combatOvertime ? 'ot' : ''}`}>
+          {st.isBossLevel && <EmoteIcon name="emote_alert" size={14} />}
+          <span className="lv-text">
+            LEVEL {st.level} {st.isBossLevel ? '• BOSS' : ''}
+          </span>
+          <span className="ph-text">{phaseLabel}</span>
+          <span className="tm-text">{secLeft}s</span>
         </div>
-        <div
-          style={{
-            padding: '3px 14px',
-            borderRadius: 8,
-            background: combatOvertime ? 'rgba(185,28,28,0.8)' : 'rgba(15,23,42,0.9)',
-            border: `1px solid ${combatOvertime ? '#fca5a5' : 'rgba(56,189,248,0.5)'}`,
-            textAlign: 'center',
-            minWidth: 150,
-          }}
-        >
-          <div style={{ fontSize: 10, color: combatOvertime ? '#fef08a' : '#7dd3fc', fontWeight: 800 }}>
-            ROUND {st.round} • {phaseLabel}
-          </div>
-          <div style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.1 }}>⏱ {secLeft}s</div>
-        </div>
+
         {st.phase === 'prep' && (
           <button
             className={`btn ${me.ready ? 'btn-ready-on' : 'btn-gold'}`}
+            style={{ padding: '4px 12px', fontSize: 12 }}
             onClick={() => {
               AudioManager.playSfx('ui_confirm');
               NetClient.send({ type: 'toggle_ready' });
             }}
           >
-            {me.ready ? '✅ Sẵn Sàng' : '⚔️ Chiến [Space]'}
+            {me.ready ? 'Đã Sẵn Sàng' : 'Chiến [Space]'}
           </button>
         )}
       </div>
 
-      {/* P2 & Quick Controls */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <div className="ebt-player-chip" style={{ justifyContent: 'flex-end', textAlign: 'right', minWidth: 165 }}>
-          <div>
-            <div style={{ fontSize: 12, fontWeight: 700, color: '#e2e8f0' }}>{p1.name}</div>
-            <div style={{ fontSize: 10, color: '#94a3b8' }}>
-              Lv {p1.level} · {p1.streak > 0 ? `🔥+${p1.streak}` : p1.streak < 0 ? `❄️${p1.streak}` : '—'}
-            </div>
-          </div>
-          <span className="ebt-hp-badge" style={{ color: p1.hp <= 25 ? '#ef4444' : '#f59e0b' }}>
-            {p1.hp} ❤️
-          </span>
-        </div>
-
-        <button className="btn" title="Sổ Tay Tộc/Hệ & Trang Bị" onClick={() => setCompendiumOpen(true)}>
-          📖
-        </button>
-        <div style={{ position: 'relative' }}>
-          <button
-            className="btn"
-            title="Cài đặt Âm thanh BGM/SFX"
-            onClick={() => setAudioOpen((v) => !v)}
-          >
-            {bgmMuted && sfxMuted ? '🔇' : '🔊'}
-          </button>
-          {audioOpen && (
-            <div
-              className="panel ebt-interactive"
-              style={{
-                position: 'absolute',
-                top: 40,
-                right: 0,
-                width: 220,
-                padding: 10,
-                zIndex: 45,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
-                fontSize: 11.5,
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <b>🎵 Nhạc nền (BGM)</b>
-                <button
-                  className="btn"
-                  style={{ padding: '2px 6px', fontSize: 10 }}
-                  onClick={() => {
-                    setBgmMuted(!bgmMuted);
-                    AudioManager.applyVolumes();
-                  }}
-                >
-                  {bgmMuted ? 'Bật [M]' : 'Tắt [M]'}
-                </button>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={bgmVolume}
-                onChange={(e) => {
-                  setBgmVolume(Number(e.target.value));
-                  AudioManager.applyVolumes();
+      {/* Right: Co-op Gold Gift + Codex Book + Mute + Fullscreen (ZERO Settings bloat!) */}
+      <div className="ebt-topbar-group">
+        {st.mode === 'coop' && (st.phase === 'prep' || st.phase === 'combat') && (
+          <div style={{ display: 'flex', gap: 4 }}>
+            {([10, 25] as const).map((amt) => (
+              <button
+                key={amt}
+                className="btn"
+                disabled={me.gold < amt}
+                title={`Chuyển ${amt}G hỗ trợ đồng đội`}
+                style={{ padding: '3px 7px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 3 }}
+                onClick={() => {
+                  NetClient.send({ type: 'send_gold', amount: amt });
+                  AudioManager.playSfx('sfx_gold');
                 }}
-              />
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <b>💥 Hiệu ứng (SFX)</b>
-                <button
-                  className="btn"
-                  style={{ padding: '2px 6px', fontSize: 10 }}
-                  onClick={() => setSfxMuted(!sfxMuted)}
-                >
-                  {sfxMuted ? 'Bật' : 'Tắt'}
-                </button>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={sfxVolume}
-                onChange={(e) => setSfxVolume(Number(e.target.value))}
-              />
-              <button className="btn" style={{ fontSize: 11 }} onClick={() => AudioManager.nextBgm()}>
-                ⏭ Chuyển bài nhạc kế [N]
+              >
+                <EmoteIcon name="emote_cash" size={13} />
+                +{amt}G
               </button>
-            </div>
-          )}
-        </div>
-        <button className="btn" title="Đổi bài nhạc [N]" onClick={() => AudioManager.nextBgm()}>
-          ⏭
-        </button>
+            ))}
+          </div>
+        )}
+
         <button
-          className="btn"
-          title="Chế độ đồ họa"
-          onClick={() => setGraphicsQuality(graphicsQuality === 'pretty' ? 'lite' : 'pretty')}
+          className={`btn icon-btn ${codexOpen ? 'btn-primary' : ''}`}
+          title="Quyển Sách Bách Khoa [B]"
+          onClick={() => {
+            setCodexOpen(!codexOpen);
+            AudioManager.playSfx(codexOpen ? 'ui_close' : 'ui_open');
+          }}
         >
-          {graphicsQuality === 'pretty' ? '✨' : '⚡'}
+          <EmoteIcon name="emote_idea" size={16} />
+          <span className="key-mini">B</span>
         </button>
+
         <button
-          className="btn"
-          title="Toàn màn hình [F]"
+          className="btn icon-btn"
+          title="Bật / Tắt Âm Thanh [M]"
+          onClick={() => {
+            setAudioMuted(!audioMuted);
+            AudioManager.applyVolumes();
+          }}
+        >
+          <EmoteIcon name={audioMuted ? 'emote_cross' : 'emote_music'} size={16} />
+        </button>
+
+        <button
+          className="btn icon-btn"
+          title="Toàn Màn Hình [F]"
           onClick={() => {
             if (!document.fullscreenElement) void document.documentElement.requestFullscreen?.();
             else void document.exitFullscreen?.();
           }}
         >
-          ⛶
+          <span style={{ fontSize: 13, fontWeight: 800 }}>[F]</span>
         </button>
       </div>
     </div>

@@ -1,9 +1,9 @@
-import type { BotDifficulty, ClientMsg, ServerMsg } from '@ebt/shared';
+import type { ClientMsg, GameMode, ServerMsg } from '@ebt/shared';
 import { useGameStore } from '../store/gameStore';
 import type { EngineController } from '../engine/EngineController';
 import { AudioManager } from '../audio/AudioManager';
 
-const SESSION_KEY = 'ebt_session_v1';
+const SESSION_KEY = 'ebt_session_v2';
 
 interface SavedSession {
   roomId: string;
@@ -43,13 +43,11 @@ class NetClientClass {
     }
   }
 
-  /** Probes /healthz first to gracefully handle Render Free Cold Start (10-45s) */
   public async connectWithWake(opts: {
     roomId?: string;
-    create?: 'pvp' | 'solo';
+    create?: GameMode;
     name?: string;
     avatarId?: string;
-    botDifficulty?: BotDifficulty;
   }): Promise<void> {
     const store = useGameStore.getState();
     const saved = this.loadSavedSession();
@@ -61,12 +59,10 @@ class NetClientClass {
       create: opts.create,
       name: opts.name,
       avatarId: opts.avatarId,
-      botDifficulty: opts.botDifficulty,
     };
 
     store.setConnStatus('connecting', '');
 
-    // Quick healthz check; if slow, display friendly Render wake UI
     const slowTimer = setTimeout(() => {
       useGameStore
         .getState()
@@ -91,11 +87,7 @@ class NetClientClass {
 
   private openSocket(): void {
     if (this.ws) {
-      try {
-        this.ws.close();
-      } catch {
-        // ignore
-      }
+      try { this.ws.close(); } catch { /* ignore */ }
       this.ws = null;
     }
 
@@ -112,11 +104,7 @@ class NetClientClass {
 
     ws.onmessage = (ev) => {
       let msg: ServerMsg;
-      try {
-        msg = JSON.parse(String(ev.data)) as ServerMsg;
-      } catch {
-        return;
-      }
+      try { msg = JSON.parse(String(ev.data)) as ServerMsg; } catch { return; }
 
       if (msg.type === 'welcome') {
         this.saveSession(msg.roomId, msg.sessionToken);
@@ -124,7 +112,6 @@ class NetClientClass {
           this.lastHello.roomId = msg.roomId;
           this.lastHello.sessionToken = msg.sessionToken;
         }
-        // Reflect /r/:roomId cleanly in URL bar
         const desired = `/r/${msg.roomId}`;
         if (window.location.pathname !== desired) {
           window.history.replaceState({}, '', desired);
@@ -133,7 +120,6 @@ class NetClientClass {
         useGameStore.getState().setRoomState(msg.state);
         this.engine?.syncRoomState(msg.state);
       } else if (msg.type === 'combat') {
-        // Bypass React for 10 Hz movement; EngineController interpolates at 60 FPS!
         this.engine?.syncCombatFrame(msg.frame);
       } else if (msg.type === 'event') {
         this.engine?.handleCombatEvent(msg.event);
@@ -146,15 +132,11 @@ class NetClientClass {
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.ws = null;
-      useGameStore
-        .getState()
-        .setConnStatus('disconnected', 'Mất kết nối máy chủ — đang tự kết nối lại...');
+      useGameStore.getState().setConnStatus('disconnected', 'Mất kết nối máy chủ — đang tự kết nối lại...');
       this.scheduleReconnect();
     };
 
-    ws.onerror = () => {
-      ws.close();
-    };
+    ws.onerror = () => ws.close();
   }
 
   private scheduleReconnect(): void {
@@ -162,9 +144,7 @@ class NetClientClass {
     const delay = Math.min(10_000, 1000 * Math.pow(1.6, this.reconnectAttempt++));
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
-      if (this.lastHello) {
-        void this.connectWithWake(this.lastHello);
-      }
+      if (this.lastHello) void this.connectWithWake(this.lastHello);
     }, delay);
   }
 
