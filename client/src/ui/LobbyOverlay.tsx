@@ -81,7 +81,7 @@ export function LobbyOverlay() {
               <span style={{ color: '#d97706' }}>NGUYÊN TỐ 3D</span>
             </h1>
             <div style={{ fontSize: 11.5, color: '#475569', marginTop: 3 }}>
-              Co-op 10 × 10 Hex • Max Lv.12 • 45 Linh Thú (3 Thần Thú 7G) • Boss Cuối Lv.25
+              Co-op 10 × 10 Hex • Max Lv.12 • 48 Linh Thú (7G &amp; 3 Thần Quái 9G) • Boss Cuối Lv.25
             </div>
           </div>
 

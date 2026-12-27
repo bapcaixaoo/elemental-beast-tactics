@@ -177,6 +177,28 @@ html, body, #root {
   border: 1px solid #b45309; letter-spacing: 0.4px;
 }
 
+/* Compact 9G Mythic Monster Unlock Badge on TopBar */
+.ebt-monster-pill {
+  padding: 4px 8px;
+  background: linear-gradient(135deg, #fffbeb, #fef3c7);
+  border: 1.5px solid #d97706;
+  color: #92400e;
+}
+.ebt-monster-pill.unlocked {
+  background: linear-gradient(135deg, #be123c, #e11d48 55%, #f59e0b);
+  border-color: #facc15;
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(225, 29, 72, 0.45);
+}
+.ebt-monster-pill.unlocked:hover:not(:disabled) {
+  background: linear-gradient(135deg, #9f1239, #e11d48 55%, #facc15);
+  border-color: #fde047;
+  color: #ffffff;
+}
+.ebt-monster-pill.all-unlocked {
+  animation: mythicCrimsonBorder 2.2s infinite linear;
+}
+
 /* Minimal Icon-Only Left Rail + 2-Column Scrollable Item Bag (12-16+ items!) */
 .ebt-left-rail {
   position: absolute; top: 56px; left: 8px; bottom: 132px;
@@ -274,6 +296,22 @@ html, body, #root {
   66% { border-color: #0ea5e9; box-shadow: 0 0 14px rgba(14, 165, 233, 0.55); }
   100% { border-color: #f59e0b; box-shadow: 0 0 12px rgba(245, 158, 11, 0.55); }
 }
+.ebt-shop-card.tier-9 {
+  background: linear-gradient(145deg, #3b0a1a 0%, #581028 52%, #2e1025 100%);
+  border: 2.5px solid #f43f5e;
+  color: #fff7ed;
+  box-shadow: 0 0 16px rgba(244, 63, 94, 0.55), 0 0 8px rgba(250, 204, 21, 0.6);
+  animation: mythicCrimsonBorder 2.0s infinite linear;
+}
+.ebt-shop-card.tier-9 .ebt-shop-name { color: #fef3c7; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65); }
+.ebt-shop-card.tier-9 .ebt-shop-traits .trait-lbl { color: #fecdd3; }
+.ebt-shop-card.tier-9 .ebt-shop-price { color: #fde047; }
+.ebt-shop-card.tier-9 .ebt-shop-price.poor { color: #fca5a5; }
+@keyframes mythicCrimsonBorder {
+  0% { border-color: #e11d48; box-shadow: 0 0 14px rgba(225, 29, 72, 0.65), 0 0 6px rgba(250, 204, 21, 0.45); }
+  50% { border-color: #facc15; box-shadow: 0 0 16px rgba(250, 204, 21, 0.72), 0 0 8px rgba(244, 63, 94, 0.55); }
+  100% { border-color: #e11d48; box-shadow: 0 0 14px rgba(225, 29, 72, 0.65), 0 0 6px rgba(250, 204, 21, 0.45); }
+}
 .ebt-shop-card.merge-pulse { animation: mergePulse 1.0s infinite ease-in-out; }
 @keyframes mergePulse {
   0%, 100% { border-color: #eab308; box-shadow: 0 0 10px rgba(234, 179, 8, 0.72); }
@@ -317,6 +355,8 @@ html, body, #root {
 .ebt-badge { font-size: 8.5px; font-weight: 900; padding: 1px 4px; border-radius: 4px; color: #0f172a; background: #facc15; }
 .ebt-badge.gold { background: #facc15; }
 .ebt-badge.tier7 { background: linear-gradient(90deg, #f59e0b, #d946ef, #0ea5e9); color: #ffffff; }
+.ebt-badge.tier9 { background: linear-gradient(90deg, #be123c, #e11d48, #f59e0b); color: #fef9c3; border: 1px solid #fde047; }
+.ebt-badge.roll5 { background: #1e293b; color: #fde047; border: 1px solid #f59e0b; }
 .ebt-badge.cyan { background: #38bdf8; color: #ffffff; }
 .ebt-badge.green { background: #22c55e; color: #ffffff; }
 .ebt-badge.slate { background: #cbd5e1; }

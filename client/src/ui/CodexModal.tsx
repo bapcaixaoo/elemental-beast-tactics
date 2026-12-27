@@ -23,6 +23,8 @@ import { TraitIcon } from './TraitIcon';
 export function CodexModal() {
   const open = useGameStore((s) => s.codexOpen);
   const tab = useGameStore((s) => s.codexTab);
+  const storeCostFilter = useGameStore((s) => s.codexCostFilter);
+  const roomState = useGameStore((s) => s.roomState);
   const setOpen = useGameStore((s) => s.setCodexOpen);
 
   const [costFilter, setCostFilter] = useState<number>(0);
@@ -34,6 +36,9 @@ export function CodexModal() {
   const [, setTick] = useState(0);
 
   useEffect(() => PortraitCache.subscribe(() => setTick((n) => n + 1)), []);
+  useEffect(() => {
+    if (open) setCostFilter(storeCostFilter);
+  }, [open, storeCostFilter]);
 
   if (!open) return null;
 
@@ -87,8 +92,10 @@ export function CodexModal() {
                 />
                 <select value={costFilter} onChange={(e) => setCostFilter(Number(e.target.value))} className="ebt-input">
                   <option value={0}>Tất cả Bậc</option>
-                  {[1, 2, 3, 4, 5, 7].map((c) => (
-                    <option key={c} value={c}>{c === 7 ? '7G (Thần Thú)' : `${c}G`}</option>
+                  {[1, 2, 3, 4, 5, 7, 9].map((c) => (
+                    <option key={c} value={c}>
+                      {c === 9 ? '9G (Thần Quái)' : c === 7 ? '7G (Thần Thú)' : `${c}G`}
+                    </option>
                   ))}
                 </select>
                 <select value={originFilter} onChange={(e) => setOriginFilter(e.target.value as OriginId | 'all')} className="ebt-input">
@@ -101,7 +108,7 @@ export function CodexModal() {
                 </select>
                 <select value={slotFilter} onChange={(e) => setSlotFilter(Number(e.target.value) as 0 | 1 | 2)} className="ebt-input">
                   <option value={0}>1 & 2 Slot</option>
-                  <option value={1}>1 Slot (44 thú)</option>
+                  <option value={1}>1 Slot (47 thú)</option>
                   <option value={2}>Cự Thú 2 Slot (Giganotosaurus 7G)</option>
                 </select>
               </div>
@@ -156,14 +163,22 @@ export function CodexModal() {
                       )}
                     </div>
                     <div>
-                      <div style={{ fontSize: 15, fontWeight: 900, color: '#0f172a' }}>{selected.name}</div>
+                      <div style={{ fontSize: 15, fontWeight: 900, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                        <span>{selected.name}</span>
+                        {selected.isMythicMonster && <span className="ebt-badge tier9">Thần Quái</span>}
+                      </div>
                       <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 2, fontSize: 11, color: '#334155' }}>
                         <TraitIcon id={selected.origin} size={14} /> {ALL_TRAITS[selected.origin].name}
                         <TraitIcon id={selected.element} size={14} /> {ALL_TRAITS[selected.element].name}
                       </div>
-                      <div style={{ fontSize: 11, color: '#b45309', marginTop: 3, fontWeight: 800 }}>
+                      <div style={{ fontSize: 11, color: selected.cost === 9 ? '#be123c' : '#b45309', marginTop: 3, fontWeight: 800 }}>
                         {selected.cost}G · {selected.slotCost === 2 ? 'VUA CỰ THÚ 2 SLOT' : '1 Slot'} · Tầm {selected.range} ô
                       </div>
+                      {(selected.cost === 7 || selected.cost === 9) && (
+                        <div style={{ fontSize: 10, color: '#7e22ce', fontWeight: 800, marginTop: 2 }}>
+                          Dùng chung tỷ lệ bậc 5 (5G / 7G / 9G) · Bể chung 9 bản sao
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -190,6 +205,20 @@ export function CodexModal() {
                   <div style={{ padding: 7, borderRadius: 7, background: 'rgba(254,240,138,0.45)', border: '1px solid #d97706', fontSize: 11, lineHeight: 1.35, marginBottom: 8, color: '#451a03' }}>
                     <b style={{ color: '#b45309' }}>Đột Phá 3★:</b> {selected.star3BonusDesc}
                   </div>
+                  {selected.unlockRequired && (
+                    <div style={{ padding: 8, borderRadius: 7, background: 'rgba(254,226,226,0.65)', border: '1.5px solid #e11d48', fontSize: 11, lineHeight: 1.4, marginBottom: 8, color: '#4c0519' }}>
+                      <div style={{ fontWeight: 900, color: '#be123c', marginBottom: 3 }}>
+                        Điều Kiện Mở Khóa Trong Trận{' '}
+                        {roomState?.monsterUnlocks?.unlockedIds.includes(selected.id)
+                          ? '(★ ĐÃ MỞ KHÓA)'
+                          : roomState && roomState.phase !== 'lobby'
+                            ? '(🔒 ĐANG KHÓA)'
+                            : ''}
+                      </div>
+                      <div><b>Co-op:</b> {selected.unlockDescCoop}</div>
+                      <div><b>Solo:</b> {selected.unlockDescSolo}</div>
+                    </div>
+                  )}
                   <div style={{ fontSize: 10.5, color: '#475569' }}>
                     <b>Chuỗi Hình Thái:</b>{' '}
                     {selected.models.map((m, i) => `${i + 1}★ ${m.split('/').pop()?.replace('.glb', '')}`).join(' → ')}
@@ -306,8 +335,9 @@ export function CodexModal() {
                   <li><b>Nửa trên (Hàng 0–4, 50 ô):</b> Phe Địch/Boss tối đa <b>24 Slot</b> (Co-op) và mỗi loài tối đa <b>1 con 3★</b>.</li>
                   <li><b>Nửa dưới (Hàng 5–9, 50 ô):</b> Co-op chia Trái P1 (<code>cột 0–4</code>, tối đa 12 Slot) / Phải P2 (<code>cột 5–9</code>, tối đa 12 Slot) → tổng <b>24 Slot</b>.</li>
                   <li><b>Vào Giao Tranh:</b> Gỡ ranh giới — 6 hướng tự do bọc hậu, khóa cứng <b>1 con / 1 ô hex</b>. Chuẩn bị <b>25s</b>, Cuồng Nộ ở <b>42s</b>, tối đa <b>65s</b>.</li>
-                  <li><b>3 Thần Thú 7 Vàng & Luật 2 Slot Duy Nhất:</b> Chỉ <b>Thần Long Giganotosaurus (7G)</b> tốn <b>2 Slot</b>; 44 linh thú còn lại đều 1 Slot!</li>
-                  <li><b>Bể Tướng Chung & Chặn 3★ Cả Đội:</b> <code>1G–4G: 12</code>, <code>5G: 10</code>, <code>7G: 9</code> bản sao chung phòng. Khi P1 hoặc P2 lên 3★ loài X, cả 2 người đều không roll ra X nữa.</li>
+                  <li><b>3 Thần Thú 7G & 3 Thần Quái 9G (Luật 2 Slot Duy Nhất):</b> Chỉ <b>Thần Long Giganotosaurus (7G)</b> tốn <b>2 Slot</b>; 47 linh thú còn lại (bao gồm cả 3 Thần Quái 9G) đều 1 Slot!</li>
+                  <li><b>Dùng Chung Tỷ Lệ Roll Bậc 5:</b> Cả <code>5G</code>, <code>7G</code> và <code>9G</code> đã mở khóa dùng chung đúng cột <b>Bậc 5</b> trong bảng tỷ lệ theo số bản sao còn lại.</li>
+                  <li><b>Bể Tướng Chung & Chặn 3★ Cả Đội:</b> <code>1G–4G: 12</code>, <code>5G: 10</code>, <code>7G: 9</code>, <code>9G: 9</code> bản sao chung phòng. Khi P1 hoặc P2 lên 3★ loài X, cả 2 người đều không roll ra X nữa.</li>
                   <li><b>Tộc/Hệ Chung Co-op:</b> Cộng gộp loài duy nhất của P1 + P2 và buff lên toàn bộ quân của cả 2 người chơi!</li>
                   <li><b>Vòng Cuối Siêu Khó Level 25:</b> Hạ gục Đại Chiến Thần Thú (24 Slot) để thắng vinh quang hoặc tiếp tục <b>Endless Level 26+</b>!</li>
                 </ul>
@@ -343,24 +373,23 @@ export function CodexModal() {
               </div>
 
               <div style={{ gridColumn: '1 / -1', padding: 10, borderRadius: 10, background: 'rgba(255,255,255,0.88)' }}>
-                <h4 style={{ margin: '0 0 6px', color: '#7e22ce' }}>Tỷ Lệ Roll Theo Cấp (Lv 1–12 • Bậc 1G–7G)</h4>
+                <h4 style={{ margin: '0 0 6px', color: '#7e22ce' }}>Tỷ Lệ Roll 5 Bậc Theo Cấp (Lv 1–12 • Bậc 5 dùng chung 5G / 7G / 9G)</h4>
                 <table className="ebt-table">
                   <thead>
                     <tr>
                       <th>Cấp</th>
-                      <th>1G</th>
-                      <th>2G</th>
-                      <th>3G</th>
-                      <th>4G</th>
-                      <th>5G</th>
-                      <th style={{ color: '#a21caf' }}>7G</th>
+                      <th>Bậc 1 (1G)</th>
+                      <th>Bậc 2 (2G)</th>
+                      <th>Bậc 3 (3G)</th>
+                      <th>Bậc 4 (4G)</th>
+                      <th style={{ color: '#be123c' }}>Bậc 5 (5G / 7G / 9G)</th>
                     </tr>
                   </thead>
                   <tbody>
                     {Object.entries(SHOP_ODDS).map(([lv, row]) => (
                       <tr key={lv}>
                         <td><b>Lv {lv}</b></td>
-                        {row.map((v, i) => <td key={i}>{v}%</td>)}
+                        {row.map((v, i) => <td key={i} style={i === 4 && v > 0 ? { color: '#b45309', fontWeight: 800 } : undefined}>{v}%</td>)}
                       </tr>
                     ))}
                   </tbody>

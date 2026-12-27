@@ -15,7 +15,7 @@ function makeFull12SlotCoopTeam(side: 0 | 1, offset: number): OwnedUnit[] {
   let slots = 0;
 
   if (side === 0) {
-    // Include the sole 2-slot 7G apex_giganoto (2 slots) + 10 single-slot beasts = 12 slots
+    // Include the sole 2-slot 7G apex_giganoto (2 slots) + 9G Stone Golem + 9 single-slot beasts = 12 slots
     units.push({
       uid: `perf_${side}_apex`,
       defId: 'apex_giganoto',
@@ -26,23 +26,59 @@ function makeFull12SlotCoopTeam(side: 0 | 1, offset: number): OwnedUnit[] {
       benchIndex: -1,
       items: ['item_inferno_greatsword', 'item_tyrant_bloodblade'],
     });
+    units.push({
+      uid: `perf_${side}_golem9`,
+      defId: 'monster_stone_golem',
+      star: 3,
+      location: 'board',
+      col: 3,
+      row: 5,
+      benchIndex: -1,
+      items: ['item_celestial_sanctuary_shield'],
+    });
+    slots += 3;
+  } else {
+    // Include 9G Werewolf & 9G Insectoid on P2 side
+    units.push({
+      uid: `perf_${side}_wolf9`,
+      defId: 'monster_werewolf',
+      star: 3,
+      location: 'board',
+      col: 6,
+      row: 5,
+      benchIndex: -1,
+      items: ['item_abyssal_reaper_scythe'],
+    });
+    units.push({
+      uid: `perf_${side}_insect9`,
+      defId: 'monster_insectoid',
+      star: 3,
+      location: 'board',
+      col: 7,
+      row: 8,
+      benchIndex: -1,
+      items: ['item_emerald_overlord_staff'],
+    });
     slots += 2;
   }
 
+  const usedHex = new Set(units.map((u) => `${u.col},${u.row}`));
   let i = 0;
-  while (slots < 12) {
+  let cellIdx = 0;
+  while (slots < 12 && cellIdx < 25) {
+    const col = side === 0 ? cellIdx % 5 : 5 + (cellIdx % 5);
+    const row = 5 + Math.floor(cellIdx / 5);
+    cellIdx++;
+    if (usedHex.has(`${col},${row}`)) continue;
+    usedHex.add(`${col},${row}`);
     const b = oneSlotBeasts[(offset + i) % oneSlotBeasts.length];
-    const col = side === 0 ? i % 5 : 5 + (i % 5);
-    const row = 5 + Math.floor(i / 5);
-    const adjCol = side === 0 && col === 2 && row === 5 ? 4 : col;
-    const adjRow = side === 0 && col === 2 && row === 5 ? 7 : row;
     units.push({
       uid: `perf_${side}_${i}`,
       defId: b.id,
-      star: (i < 3 ? 3 : 2) as 2 | 3,
+      star: (i < 2 ? 3 : 2) as 2 | 3,
       location: 'board',
-      col: adjCol,
-      row: adjRow,
+      col,
+      row,
       benchIndex: -1,
       items: i === 0 ? ['item_storm_rageblade', 'item_sunfire_aegis'] : [],
     });

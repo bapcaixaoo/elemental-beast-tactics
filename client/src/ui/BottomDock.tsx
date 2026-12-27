@@ -98,8 +98,12 @@ const EconPanel = memo(function EconPanel() {
       <div className="ebt-odds-row">
         {odds.map((pct, i) => {
           const tier = SHOP_TIERS[i];
+          const label =
+            tier === 5
+              ? 'Tỷ lệ Bậc 5 (dùng chung 5G / 7G / 9G đã mở khóa)'
+              : `Tỷ lệ ra tướng Bậc ${tier} (${tier}G)`;
           return (
-            <span key={tier} title={`Tỷ lệ ra tướng ${tier}G`} style={{ color: TIER_COLORS[tier] }}>
+            <span key={tier} title={label} style={{ color: TIER_COLORS[tier] }}>
               {pct}%
             </span>
           );
@@ -190,20 +194,26 @@ const ShopCardsBar = memo(function ShopCardsBar() {
         const cantAfford = myGold < def.cost;
         const tierCol = TIER_COLORS[def.cost];
 
+        const isSeven = def.cost === 7;
+        const isNine = def.cost === 9;
+        const tierHeader = isNine
+          ? `9G · Thần Quái · Bậc 5 (Roll chung 5G/7G/9G)`
+          : isSeven
+            ? `7G · Thần Thú · Bậc 5 (Roll chung 5G/7G/9G)`
+            : `${def.cost}G · Bậc ${def.rollTier}`;
         const tip =
-          `${def.name} (${def.cost}G · ${def.slotCost} Slot)\n` +
+          `${def.name} (${tierHeader} · ${def.slotCost} Slot)\n` +
           `${ALL_TRAITS[def.origin].name} · ${ALL_TRAITS[def.element].name} · Tầm ${def.range}\n` +
           `HP: ${def.hp[0]} / ${def.hp[1]} / ${def.hp[2]}\n` +
           `ATK: ${def.ad[0]} / ${def.ad[1]} / ${def.ad[2]}\n` +
           `${def.skillName}: ${def.skillDesc}`;
 
-        const isSeven = def.cost === 7;
         return (
           <button
             key={`${def.id}_${idx}`}
             disabled={slot.bought || !canUseShop}
-            className={`ebt-shop-card ${isSeven ? 'tier-7' : ''} ${slot.bought ? 'bought' : ''} ${will2Star && !slot.bought ? 'merge-pulse' : ''}`}
-            style={{ borderColor: will3Star ? '#eab308' : will2Star ? '#0284c7' : isSeven ? undefined : tierCol }}
+            className={`ebt-shop-card ${isNine ? 'tier-9' : isSeven ? 'tier-7' : ''} ${slot.bought ? 'bought' : ''} ${will2Star && !slot.bought ? 'merge-pulse' : ''}`}
+            style={{ borderColor: will3Star ? '#eab308' : will2Star ? '#0284c7' : isSeven || isNine ? undefined : tierCol }}
             onClick={() => {
               if (cantAfford) {
                 AudioManager.playSfx('sfx_error');
@@ -217,9 +227,11 @@ const ShopCardsBar = memo(function ShopCardsBar() {
             }
             onMouseLeave={() => setHoveredTooltip(null)}
           >
-            {!slot.bought && (will3Star || will2Star || hasOne || addsTrait || isSeven) && (
+            {!slot.bought && (will3Star || will2Star || hasOne || addsTrait || isSeven || isNine) && (
               <div className="ebt-badge-row">
+                {isNine && <span className="ebt-badge tier9">Thần Quái</span>}
                 {isSeven && <span className="ebt-badge tier7">7G</span>}
+                {(isNine || isSeven) && <span className="ebt-badge roll5">Bậc 5</span>}
                 {will3Star && <span className="ebt-badge gold">3★!</span>}
                 {!will3Star && will2Star && <span className="ebt-badge cyan">2★!</span>}
                 {!will2Star && hasOne && <span className="ebt-badge slate">+1</span>}

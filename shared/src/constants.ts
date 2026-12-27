@@ -90,7 +90,11 @@ export const STAR_SKILL_MULT: Record<1 | 2 | 3, number> = {
 export const STAR3_MANA_DISCOUNT = 0.85; // -15% maxMana for 3★
 
 /** Per-model Y-axis facing correction so 100% of models face local +Z */
-export const MODEL_FACING_OFFSET_Y: Record<string, number> = {};
+export const MODEL_FACING_OFFSET_Y: Record<string, number> = {
+  'monster/stone-golem.glb': 0,
+  'monster/werewolf-creature.glb': 0,
+  'monster/insectoid-alien.glb': 0,
+};
 
 export function getModelFacingOffsetY(url: string): number {
   for (const [k, v] of Object.entries(MODEL_FACING_OFFSET_Y)) {
@@ -106,6 +110,7 @@ export const POOL_COUNTS: Record<number, number> = {
   4: 12,
   5: 10,
   7: 9,
+  9: 9,
 };
 export const SHARED_POOL_SIZES = POOL_COUNTS;
 
@@ -124,22 +129,23 @@ export const LEVEL_XP_REQ: Record<number, number> = {
   12: 0,
 };
 
-export const SHOP_TIERS = [1, 2, 3, 4, 5, 7] as const;
+export const SHOP_TIERS = [1, 2, 3, 4, 5] as const;
+export type RollTier = (typeof SHOP_TIERS)[number];
 
-/** Shop tier odds [1G, 2G, 3G, 4G, 5G, 7G] summing to 100 for every level 1..12 */
-export const SHOP_ODDS: Record<number, [number, number, number, number, number, number]> = {
-  1:  [100,  0,  0,  0,  0,  0],
-  2:  [ 85, 15,  0,  0,  0,  0],
-  3:  [ 75, 25,  0,  0,  0,  0],
-  4:  [ 55, 30, 15,  0,  0,  0],
-  5:  [ 40, 35, 20,  5,  0,  0],
-  6:  [ 25, 35, 28, 12,  0,  0],
-  7:  [ 18, 28, 30, 20,  4,  0],
-  8:  [ 12, 20, 28, 26, 12,  2],
-  9:  [  8, 14, 22, 28, 22,  6],
-  10: [  5, 10, 16, 29, 28, 12],
-  11: [  3,  7, 13, 25, 32, 20],
-  12: [  2,  5, 10, 21, 32, 30],
+/** Shop rollTier odds [Tier 1, Tier 2, Tier 3, Tier 4, Tier 5 (5G + 7G + unlocked 9G)] summing to 100 for Lv 1..12 */
+export const SHOP_ODDS: Record<number, [number, number, number, number, number]> = {
+  1:  [100,  0,  0,  0,  0],
+  2:  [100,  0,  0,  0,  0],
+  3:  [ 75, 25,  0,  0,  0],
+  4:  [ 55, 30, 15,  0,  0],
+  5:  [ 42, 33, 20,  5,  0],
+  6:  [ 28, 32, 27, 11,  2],
+  7:  [ 19, 26, 29, 19,  7],
+  8:  [ 14, 20, 26, 24, 16],
+  9:  [ 10, 15, 22, 25, 28],
+  10: [  6, 11, 16, 22, 45],
+  11: [  4,  7, 12, 19, 58],
+  12: [  2,  5,  9, 15, 69],
 };
 
 /** Sell value by [cost][star] */
@@ -150,6 +156,7 @@ export const SELL_VALUES: Record<number, Record<1 | 2 | 3, number>> = {
   4: { 1: 4, 2: 11, 3: 35 },
   5: { 1: 5, 2: 14, 3: 44 },
   7: { 1: 7, 2: 20, 3: 62 },
+  9: { 1: 9, 2: 26, 3: 80 },
 };
 
 export function baseRoundIncome(level: number): number {
@@ -240,6 +247,7 @@ export const TIER_COLORS: Record<number, string> = {
   4: '#c084fc',
   5: '#f59e0b',
   7: '#e879f9',
+  9: '#f43f5e',
 };
 
 export const ELEMENT_COLORS: Record<ElementId, string> = {

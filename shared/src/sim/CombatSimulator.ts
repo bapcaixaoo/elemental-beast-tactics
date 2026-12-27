@@ -18,6 +18,7 @@ import { BEAST_DEFS, PVE_MONSTER_DEFS, SUMMON_DEFS } from '../defs/beasts.js';
 import { ITEM_DEFS, type ItemId } from '../defs/items.js';
 import {
   HEX_COLS,
+  HEX_RADIUS,
   HEX_ROWS,
   PREP_YAW_ALLY,
   PREP_YAW_ENEMY,
@@ -85,7 +86,22 @@ interface StatusState {
   untargetableTimer: number;
   lifestealBuffTimer: number;
   lifestealBuffPct: number;
+  stoneReflectTimer: number;
+  stoneReflectDmg: number;
   dodgeOnceUsed: boolean;
+}
+
+interface AcidZone {
+  col: number;
+  row: number;
+  x: number;
+  z: number;
+  radiusHex: number;
+  remaining: number;
+  tickAccum: number;
+  dmgPerTick: number;
+  sourceUid: string;
+  team: 0 | 1;
 }
 
 interface BossStomp {
@@ -217,6 +233,8 @@ function emptyStatus(): StatusState {
     untargetableTimer: 0,
     lifestealBuffTimer: 0,
     lifestealBuffPct: 0,
+    stoneReflectTimer: 0,
+    stoneReflectDmg: 0,
     dodgeOnceUsed: false,
   };
 }
@@ -270,6 +288,7 @@ export class CombatSimulator {
   private enemyTraitMap: Map<TraitId, { count: number; tier: 0 | 1 | 2 | 3 }>;
   private units: SimUnit[] = [];
   private bossStomps: BossStomp[] = [];
+  private acidZones: AcidZone[] = [];
   private events: CombatEvent[] = [];
   public pendingSpawns: PendingSpawn[] = [];
   private uidSeq = 1;
@@ -347,6 +366,7 @@ export class CombatSimulator {
     this.finished = true;
     this.units.length = 0;
     this.bossStomps.length = 0;
+    this.acidZones.length = 0;
     this.events.length = 0;
     this.pendingSpawns.length = 0;
     this.allies.length = 0;
@@ -1432,6 +1452,11 @@ export class CombatSimulator {
       this.dealDamage(target, attacker, attacker.ad * 0.22, 'magic', { element: 'holy' });
     }
 
+    // Cự Thạch Golem 9G: Stone Fortress Armor Reflect on hit!
+    if (target.alive && target.status.stoneReflectTimer > 0 && target.status.stoneReflectDmg > 0 && attacker.alive) {
+      this.dealDamage(target, attacker, target.status.stoneReflectDmg, 'magic', { element: 'holy' });
+    }
+
     if (target.alive && target.hasGlacierArmor && attacker.alive) {
       this.dealDamage(target, attacker, 28, 'magic', { element: 'ice' });
       attacker.status.chillTimer = Math.max(attacker.status.chillTimer, 2);
@@ -1534,6 +1559,168 @@ export class CombatSimulator {
         .slice(0, n);
 
     switch (def.id) {
+      case 'monster_stone_golem': {
+        // 9G Mythic Tank: Địa Chấn Pháo Đài — AoE stun + Stone Shield & Armor Reflect for self & nearby allies!
+        const stunRadius = 2 + star3AoeBonus;
+        const stunDur = caster.star === 1 ? 1.6 : caster.star === 2 ? 2.2 : 3.2;
+        const slamDmg = (caster.star === 1 ? 420 : caster.star === 2 ? 790 : 1620) * COMBAT_SKILL_PACE_MULT;
+        for (const f of aoeEnemies(caster, stunRadius)) {
+          this.applyCc(f, 'stun', stunDur);
+          this.dealDamage(caster, f, slamDmg * apMult, 'magic', { element: 'holy', isCrit: spellCrit() });
+          applyMagma(f);
+        }
+        const shieldRadius = 1 + star3AoeBonus;
+        const shPct = caster.star === 1 ? 0.28 : caster.star === 2 ? 0.36 : 0.52;
+        const reflectMult = caster.star === 1 ? 1.4 : caster.star === 2 ? 2.0 : 3.2;
+        const shAmt = Math.round(caster.maxHp * shPct);
+        const reflectDmg = Math.round(caster.armor * reflectMult);
+        for (const ally of this.units) {
+          if (ally.team === caster.team && ally.alive && hexDistance(ally, caster) <= shieldRadius) {
+            ally.shields.push({ amount: shAmt, remaining: 5.5 });
+            caster.meter.shielded += shAmt;
+            ally.status.stoneReflectTimer = Math.max(ally.status.stoneReflectTimer, 5.5);
+            ally.status.stoneReflectDmg = Math.max(ally.status.stoneReflectDmg, reflectDmg);
+          }
+        }
+        break;
+      }
+      case 'monster_werewolf': {
+        // 9G Mythic Bruiser/Assassin: Hú Trăng Máu — team AS + Lifesteal howl, armor-piercing leap, 50% mana & stun on kill!
+        const hastePct = caster.star === 1 ? 0.40 : caster.star === 2 ? 0.55 : 0.80;
+        const lsPct = caster.star === 1 ? 0.25 : caster.star === 2 ? 0.35 : 0.50;
+        for (const ally of this.units) {
+          if (ally.team === caster.team && ally.alive && hexDistance(ally, caster) <= 2) {
+            ally.status.hasteTimer = Math.max(ally.status.hasteTimer, 4.5);
+            ally.status.hastePct = Math.max(ally.status.hastePct, hastePct);
+            ally.status.lifestealBuffTimer = Math.max(ally.status.lifestealBuffTimer, 4.5);
+            ally.status.lifestealBuffPct = Math.max(ally.status.lifestealBuffPct, lsPct);
+          }
+        }
+
+        const enemies = this.units.filter((u) => u.team !== caster.team && u.alive);
+        const topDmgEnemy = [...enemies].sort((a, b) => {
+          const da = a.meter.physical + a.meter.magic + a.meter.trueDmg;
+          const db = b.meter.physical + b.meter.magic + b.meter.trueDmg;
+          if (db !== da) return db - da;
+          return a.hp - b.hp;
+        })[0] ?? target;
+
+        const leapTo = (victim: SimUnit) => {
+          const freeHex = findNearestFreeHex({ col: victim.col, row: victim.row }, this.isOccupied);
+          if (freeHex && hexDistance(freeHex, victim) <= 2) {
+            this.claimHex(caster, freeHex.col, freeHex.row);
+            const wp = hexToWorld(freeHex.col, freeHex.row);
+            caster.x = wp.x; caster.z = wp.z;
+            caster.fromX = wp.x; caster.fromZ = wp.z;
+            caster.toX = wp.x; caster.toZ = wp.z;
+            caster.moveProgress = 1;
+            caster.yaw = computeFacingYaw(caster.x, caster.z, victim.x, victim.z);
+          }
+        };
+
+        const stunDur = caster.star === 1 ? 1.3 : caster.star === 2 ? 1.7 : 2.4;
+        const onKillCheck = (victim: SimUnit) => {
+          if (!victim.alive) {
+            caster.mana = Math.min(caster.maxMana, caster.mana + Math.round(caster.maxMana * 0.5));
+            for (const near of aoeEnemies(victim, 1)) {
+              this.applyCc(near, 'stun', stunDur);
+            }
+          }
+        };
+
+        const adMult = caster.star === 1 ? 2.4 : caster.star === 2 ? 3.6 : 5.8;
+        leapTo(topDmgEnemy);
+        topDmgEnemy.status.shredTimer = Math.max(topDmgEnemy.status.shredTimer, 4.0);
+        topDmgEnemy.status.shredPct = Math.max(topDmgEnemy.status.shredPct, 0.40);
+        this.dealDamage(caster, topDmgEnemy, caster.ad * adMult, 'physical', { isCrit: true });
+        applyMagma(topDmgEnemy);
+        onKillCheck(topDmgEnemy);
+
+        // 3★ Breakthrough: Blood Moon Chain Slash across up to 3 additional enemies!
+        if (caster.star === 3) {
+          const extraFoes = this.units
+            .filter((u) => u.team !== caster.team && u.alive && u.uid !== topDmgEnemy.uid)
+            .sort((a, b) => a.hp - b.hp)
+            .slice(0, 3);
+          for (const ef of extraFoes) {
+            if (!caster.alive) break;
+            leapTo(ef);
+            ef.status.shredTimer = Math.max(ef.status.shredTimer, 4.0);
+            ef.status.shredPct = Math.max(ef.status.shredPct, 0.40);
+            this.dealDamage(caster, ef, caster.ad * 3.2, 'physical', { isCrit: true });
+            applyMagma(ef);
+            onKillCheck(ef);
+          }
+        }
+        break;
+      }
+      case 'monster_insectoid': {
+        // 9G Mythic Void Mage: Tia Phân Rã Hư Không — piercing Hex-line True Damage + %MaxHP Void Poison + MR shred & anti-heal!
+        const dx0 = target.x - caster.x;
+        const dz0 = target.z - caster.z;
+        const dLen = Math.hypot(dx0, dz0) || 1;
+        const ux0 = dx0 / dLen;
+        const uz0 = dz0 / dLen;
+        const rayAngles = caster.star === 3 ? [0, 0.42, -0.42] : [0];
+        const maxRayDist = HEX_RADIUS * 11;
+        const corridorHalfWidth = HEX_RADIUS * 1.15;
+
+        const hitSet = new Set<SimUnit>();
+        if (target.alive) hitSet.add(target);
+        for (const ang of rayAngles) {
+          const cA = Math.cos(ang);
+          const sA = Math.sin(ang);
+          const rx = ux0 * cA - uz0 * sA;
+          const rz = ux0 * sA + uz0 * cA;
+          for (const e of this.units) {
+            if (e.team === caster.team || !e.alive) continue;
+            const ex = e.x - caster.x;
+            const ez = e.z - caster.z;
+            const along = ex * rx + ez * rz;
+            if (along < -0.3 || along > maxRayDist) continue;
+            const perp = Math.abs(ex * (-rz) + ez * rx);
+            if (perp <= corridorHalfWidth) hitSet.add(e);
+          }
+        }
+
+        const trueDmg = (caster.star === 1 ? 340 : caster.star === 2 ? 640 : 1380) * COMBAT_SKILL_PACE_MULT * apMult;
+        const mrShred = caster.star === 1 ? 0.35 : caster.star === 2 ? 0.45 : 0.60;
+        const poisonPctPerStack = caster.star === 1 ? 0.012 : caster.star === 2 ? 0.017 : 0.027;
+
+        for (const f of hitSet) {
+          this.dealDamage(caster, f, trueDmg, 'true', { element: 'poison', isCrit: spellCrit() });
+          if (f.alive) {
+            f.status.poisonTimer = Math.max(f.status.poisonTimer, 4.0);
+            f.status.poisonStacks = Math.min(6, f.status.poisonStacks + 3);
+            f.status.poisonDpsPerStack = Math.max(
+              f.status.poisonDpsPerStack,
+              Math.max(24, Math.round(f.maxHp * poisonPctPerStack))
+            );
+            f.status.shredTimer = Math.max(f.status.shredTimer, 5.0);
+            f.status.shredPct = Math.max(f.status.shredPct, mrShred);
+            f.status.grievousTimer = Math.max(f.status.grievousTimer, 5.0);
+            f.status.grievousPct = Math.max(f.status.grievousPct, 0.50);
+          }
+          applyMagma(f);
+        }
+
+        // 3★ Breakthrough: persistent Corrosive Acid Zone across Hex radius 2!
+        if (caster.star === 3) {
+          this.acidZones.push({
+            col: target.col,
+            row: target.row,
+            x: target.x,
+            z: target.z,
+            radiusHex: 2,
+            remaining: 4.5,
+            tickAccum: 0.5,
+            dmgPerTick: Math.round(140 * apMult * COMBAT_SKILL_PACE_MULT),
+            sourceUid: caster.uid,
+            team: caster.team,
+          });
+        }
+        break;
+      }
       case 'apex_giganoto': {
         // SOLE 2-Slot Apex Titan (7G): colossal shield, meteor storm, stun & armor/MR shred!
         const sh = Math.round(caster.maxHp * 0.28);
@@ -1923,6 +2110,32 @@ export class CombatSimulator {
       }
     }
 
+    // Update 3★ Insectoid Corrosive Acid Zones
+    for (let i = this.acidZones.length - 1; i >= 0; i--) {
+      const az = this.acidZones[i];
+      az.remaining -= dt;
+      az.tickAccum -= dt;
+      if (az.tickAccum <= 0) {
+        az.tickAccum += 0.5;
+        const src = this.units.find((u) => u.uid === az.sourceUid) ?? null;
+        for (const u of this.units) {
+          if (u.team !== az.team && u.alive && hexDistance(u, az) <= az.radiusHex) {
+            this.dealDamage(src, u, az.dmgPerTick, 'true', { element: 'poison' });
+            if (u.alive) {
+              u.status.poisonTimer = Math.max(u.status.poisonTimer, 2.5);
+              u.status.poisonStacks = Math.min(6, Math.max(1, u.status.poisonStacks + 1));
+              u.status.poisonDpsPerStack = Math.max(u.status.poisonDpsPerStack, 36);
+              u.status.grievousTimer = Math.max(u.status.grievousTimer, 2.5);
+              u.status.grievousPct = Math.max(u.status.grievousPct, 0.5);
+            }
+          }
+        }
+      }
+      if (az.remaining <= 0) {
+        this.acidZones.splice(i, 1);
+      }
+    }
+
     // Update units
     for (const u of this.units) {
       if (!u.alive) {
@@ -1979,6 +2192,7 @@ export class CombatSimulator {
       st.polymorphTimer = Math.max(0, st.polymorphTimer - dt);
       st.untargetableTimer = Math.max(0, st.untargetableTimer - dt);
       st.lifestealBuffTimer = Math.max(0, st.lifestealBuffTimer - dt);
+      st.stoneReflectTimer = Math.max(0, st.stoneReflectTimer - dt);
 
       if (u.bonusManaPerSec > 0) {
         u.mana = Math.min(u.maxMana, u.mana + u.bonusManaPerSec * dt);

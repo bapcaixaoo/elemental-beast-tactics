@@ -120,10 +120,10 @@ function buildOptimizedLv12CoopTeam(): [OwnedUnit[], OwnedUnit[]] {
     { uid: 'm17', defId: 'ocean_plesio', star: 3, location: 'board', col: 6, row: 8, benchIndex: -1, items: ['item_magma_venom_staff'] },
     { uid: 'm18', defId: 'ocean_piranha', star: 2, location: 'board', col: 9, row: 5, benchIndex: -1, items: [] },
     { uid: 'm19', defId: 'ocean_stonefish', star: 2, location: 'board', col: 8, row: 8, benchIndex: -1, items: [] },
-    { uid: 'm20', defId: 'plains_hippo', star: 2, location: 'board', col: 5, row: 6, benchIndex: -1, items: [] },
+    { uid: 'm20', defId: 'monster_stone_golem', star: 2, location: 'board', col: 5, row: 6, benchIndex: -1, items: ['item_sunfire_aegis'] },
     { uid: 'm21', defId: 'plains_deer', star: 2, location: 'board', col: 5, row: 8, benchIndex: -1, items: [] },
-    { uid: 'm22', defId: 'plains_rhino', star: 2, location: 'board', col: 6, row: 6, benchIndex: -1, items: [] },
-    { uid: 'm23', defId: 'toon_trex', star: 2, location: 'board', col: 9, row: 8, benchIndex: -1, items: [] },
+    { uid: 'm22', defId: 'monster_werewolf', star: 2, location: 'board', col: 6, row: 6, benchIndex: -1, items: ['item_tyrant_bloodblade'] },
+    { uid: 'm23', defId: 'monster_insectoid', star: 2, location: 'board', col: 9, row: 8, benchIndex: -1, items: ['item_emerald_overlord_staff'] },
   ];
   return [p1, p2];
 }

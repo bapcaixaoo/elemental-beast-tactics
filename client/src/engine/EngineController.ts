@@ -516,8 +516,32 @@ export class EngineController {
         break;
       }
       case 'cast_skill': {
-        this.vfx.spawnDecal(ev.vfx, ev.tx, ev.tz, ev.star === 3 ? 3.2 : 2.2, 0.65);
-        this.vfx.spawnBillboard('px2/impacts/shockwave-ring', ev.x, 0.7, ev.z, 0.9, ev.star === 3 ? 2.6 : 1.8, 0.42);
+        if (ev.defId === 'monster_stone_golem') {
+          // Cự Thạch Golem 9G: seismic shockwave + golden-jade fortress shield dome + aegis pillar
+          this.vfx.spawnDecal('px2/impacts/ground-slam', ev.x, ev.z, ev.star === 3 ? 4.8 : 3.6, 0.85, 0xfacc15);
+          this.vfx.spawnDecal('px2/impacts/shockwave-ring', ev.x, ev.z, ev.star === 3 ? 5.2 : 3.8, 0.72, 0x34d399);
+          this.vfx.spawnShieldDome(ev.x, ev.z, ev.star === 3 ? 1.8 : 1.35, 0xfde047, 1.1);
+          this.vfx.spawnPillar('px2/holy/aegis-ward', ev.x, ev.z, 1.5, 0.85, 0x6ee7b7);
+          this.triggerShake(ev.star === 3 ? 0.34 : 0.2, 0.24);
+        } else if (ev.defId === 'monster_werewolf') {
+          // Lang Vương Huyết Nguyệt 9G: blood-moon howl ring + crimson aura + savage dual/heavy slashes
+          this.vfx.spawnDecal('px2/telegraphs/boss-roar-wave', ev.x, ev.z, ev.star === 3 ? 4.4 : 3.2, 0.75, 0xf43f5e);
+          this.vfx.spawnPillar('px1/shadow/shadow_aura', ev.x, ev.z, 1.4, 0.75, 0xe11d48);
+          this.vfx.spawnBillboard('px2/melee/heavy-cleave', ev.tx, 0.85, ev.tz, 1.1, ev.star === 3 ? 2.8 : 2.0, 0.45, 0xf43f5e);
+          this.vfx.spawnBillboard('px2/melee/dual-claw-rend', ev.tx, 0.75, ev.tz, 1.0, 2.2, 0.38, 0xfb7185);
+          this.triggerShake(ev.star === 3 ? 0.3 : 0.18, 0.2);
+        } else if (ev.defId === 'monster_insectoid') {
+          // Trùng Đế Ngoại Tinh 9G: piercing purple-emerald beam + void rift + corrosive poison zone
+          this.vfx.spawnProjectile('px2/projectiles/shadow-bolt-flight', ev.x, ev.z, ev.tx, ev.tz, 0xa855f7, 0.24);
+          this.vfx.spawnProjectile('px2/projectiles/poison-dart', ev.x, ev.z, ev.tx, ev.tz, 0x22c55e, 0.28);
+          this.vfx.spawnDecal('px2/shadow/void-rift', (ev.x + ev.tx) * 0.5, (ev.z + ev.tz) * 0.5, 2.6, 0.75, 0xa855f7);
+          this.vfx.spawnDecal('px2/nature/poison-cloud', ev.tx, ev.tz, ev.star === 3 ? 4.6 : 3.0, ev.star === 3 ? 1.6 : 0.9, 0x22c55e);
+          this.vfx.spawnBillboard('px2/shadow/void-implosion', ev.tx, 0.8, ev.tz, 1.0, ev.star === 3 ? 2.8 : 2.0, 0.5, 0x4ade80);
+          this.triggerShake(ev.star === 3 ? 0.28 : 0.16, 0.2);
+        } else {
+          this.vfx.spawnDecal(ev.vfx, ev.tx, ev.tz, ev.star === 3 ? 3.2 : 2.2, 0.65);
+          this.vfx.spawnBillboard('px2/impacts/shockwave-ring', ev.x, 0.7, ev.z, 0.9, ev.star === 3 ? 2.6 : 1.8, 0.42);
+        }
         break;
       }
       case 'boss_stomp_warn': {
@@ -561,15 +585,30 @@ export class EngineController {
         break;
       }
       case 'apex_arrival': {
-        this.vfx.spawnDecal('px2/impacts/shockwave-ring', ev.x, ev.z, ev.isTwoSlot ? 4.4 : 3.2, 0.95, 0xe879f9);
-        this.vfx.spawnPillar('px2/ui/level-up', ev.x, ev.z, ev.isTwoSlot ? 2.4 : 1.7, 1.4, 0xfacc15);
+        const isNine = ev.cost === 9;
+        this.vfx.spawnDecal('px2/impacts/shockwave-ring', ev.x, ev.z, ev.isTwoSlot ? 4.4 : isNine ? 3.8 : 3.2, 0.95, isNine ? 0xf43f5e : 0xe879f9);
+        this.vfx.spawnPillar('px2/ui/level-up', ev.x, ev.z, ev.isTwoSlot ? 2.4 : isNine ? 2.0 : 1.7, 1.4, isNine ? 0xf43f5e : 0xfacc15);
         this.vfx.spawnBillboard('px2/ui/star-burst-pickup', ev.x, 1.5, ev.z, 1.8, 3.2, 0.85, 0xfde047);
         AudioManager.playSfx('sfx_upgrade_legend', 0.85);
-        this.triggerShake(ev.isTwoSlot ? 0.38 : 0.22, 0.28);
+        this.triggerShake(ev.isTwoSlot ? 0.38 : isNine ? 0.28 : 0.22, 0.28);
         this.pushBanner(
-          `THẦN THÚ 7G GIÁNG LÂM!`,
-          `${ev.name} ${'★'.repeat(ev.star)}${ev.isTwoSlot ? ' • CỰ THÚ 2 SLOT TỐI THƯỢNG!' : ''}`,
-          '#a21caf',
+          isNine ? 'THẦN QUÁI 9G GIÁNG LÂM!' : 'THẦN THÚ 7G GIÁNG LÂM!',
+          `${ev.name} ${'★'.repeat(ev.star)}${ev.isTwoSlot ? ' • CỰ THÚ 2 SLOT TỐI THƯỢNG!' : isNine ? ' • BẬC 5 THẦN QUÁI!' : ''}`,
+          isNine ? '#e11d48' : '#a21caf',
+          'emote_stars'
+        );
+        break;
+      }
+      case 'monster_unlocked': {
+        this.vfx.spawnPillar('px2/ui/level-up', 0, 2.2, 2.4, 1.6, 0xf43f5e);
+        this.vfx.spawnDecal('px2/impacts/shockwave-ring', 0, 2.2, 5.2, 1.1, 0xfacc15);
+        this.vfx.spawnBillboard('px2/ui/star-burst-pickup', 0, 1.7, 2.2, 2.0, 3.6, 0.95, 0xfde047);
+        AudioManager.playSfx('sfx_upgrade_legend', 0.9);
+        this.triggerShake(0.3, 0.25);
+        this.pushBanner(
+          `MỞ KHÓA THẦN QUÁI 9G (${ev.unlockedCount}/${ev.totalMonsters})!`,
+          `${ev.name} — ${ev.subtitle}`,
+          '#e11d48',
           'emote_stars'
         );
         break;
@@ -868,23 +907,26 @@ export class EngineController {
         this.shadowMesh.setMatrixAt(shadowIdx++, this.dummy.matrix);
       }
 
-      // Instanced Aura: radiant crimson-gold for sole 2-Slot 7G Titan, royal magenta for 1-Slot 7G, gold for 3★, cyan for 2★
+      // Instanced Aura: crimson-starlight for 9G Mythic Monsters, crimson-gold for sole 2-Slot 7G Titan, royal magenta for 1-Slot 7G, gold for 3★, cyan for 2★
       const beastDef = BEAST_DEFS[a.defId];
       const isTwoSlotKing = beastDef?.slotCost === 2 && !a.isSummon;
       const isSevenGold = beastDef?.cost === 7 && !a.isSummon;
-      if ((a.star >= 2 || isTwoSlotKing || isSevenGold) && !a.isSummon && auraIdx < 72) {
+      const isNineGold = beastDef?.cost === 9 && !a.isSummon;
+      if ((a.star >= 2 || isTwoSlotKing || isSevenGold || isNineGold) && !a.isSummon && auraIdx < 72) {
         const isThree = a.star === 3;
         this.dummy.position.set(a.x, 0.032, a.z);
-        this.dummy.rotation.set(0, isThree || isTwoSlotKing || isSevenGold ? this.auraAngle : 0, 0);
+        this.dummy.rotation.set(0, isThree || isTwoSlotKing || isSevenGold || isNineGold ? this.auraAngle : 0, 0);
         const pulse =
-          isThree || isTwoSlotKing || isSevenGold
+          isThree || isTwoSlotKing || isSevenGold || isNineGold
             ? 1.08 + Math.sin(now * 0.006 + a.phaseOffset) * 0.11
             : 0.9;
-        this.dummy.scale.setScalar(pulse * (a.isBoss ? 1.38 : isTwoSlotKing ? 1.28 : isSevenGold ? 1.12 : 1.0));
+        this.dummy.scale.setScalar(
+          pulse * (a.isBoss ? 1.38 : isTwoSlotKing ? 1.28 : isNineGold ? 1.20 : isSevenGold ? 1.12 : 1.0)
+        );
         this.dummy.updateMatrix();
         this.auraMesh.setMatrixAt(auraIdx, this.dummy.matrix);
         this.tmpColor.setHex(
-          isTwoSlotKing ? 0xff5a1f : isThree ? 0xfacc15 : isSevenGold ? 0xe879f9 : 0x38bdf8
+          isNineGold ? (isThree ? 0xfacc15 : 0xf43f5e) : isTwoSlotKing ? 0xff5a1f : isThree ? 0xfacc15 : isSevenGold ? 0xe879f9 : 0x38bdf8
         );
         this.auraMesh.setColorAt(auraIdx, this.tmpColor);
         auraIdx++;

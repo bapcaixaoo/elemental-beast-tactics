@@ -203,11 +203,12 @@ export class GameRoom {
     if (phase === 'game_over' || phase === 'victory_final') {
       this.clearTimers();
       if (phase === 'game_over') this.finishedAt = Date.now();
+      for (const ev of this.session.drainEvents()) this.broadcastEvent(ev);
       this.broadcastState();
       return;
     }
 
-    // Drain any deferred board+bench merge / synergy events emitted upon entering prep
+    // Drain any deferred board+bench merge / synergy / 9G unlock events emitted on phase transitions
     for (const ev of this.session.drainEvents()) this.broadcastEvent(ev);
     this.schedulePhaseDeadline();
     this.broadcastState();
@@ -342,7 +343,10 @@ export class GameRoom {
       }
       case 'buy_xp': {
         if (!s.buyXp(side)) this.sendTo(side, { type: 'error', message: 'Không thể mua thêm EXP.' });
-        else this.broadcastState();
+        else {
+          for (const ev of s.drainEvents()) this.broadcastEvent(ev);
+          this.broadcastState();
+        }
         break;
       }
       case 'move_unit': {
@@ -366,17 +370,24 @@ export class GameRoom {
       case 'equip_item': {
         const res = s.equipItem(side, msg.itemIndex, msg.uid);
         if (!res.ok) this.sendTo(side, { type: 'error', message: res.reason ?? 'Không thể lắp trang bị.' });
-        else this.broadcastState();
+        else {
+          for (const ev of s.drainEvents()) this.broadcastEvent(ev);
+          this.broadcastState();
+        }
         break;
       }
       case 'use_remover': {
         const res = s.useRemover(side, msg.uid);
         if (!res.ok) this.sendTo(side, { type: 'error', message: res.reason ?? 'Không thể tháo trang bị.' });
-        else this.broadcastState();
+        else {
+          for (const ev of s.drainEvents()) this.broadcastEvent(ev);
+          this.broadcastState();
+        }
         break;
       }
       case 'pick_augment': {
         if (s.pickAugment(side, msg.augmentId)) {
+          for (const ev of s.drainEvents()) this.broadcastEvent(ev);
           if (s.phase === 'prep') this.afterPhaseTransition();
           else this.broadcastState();
         }

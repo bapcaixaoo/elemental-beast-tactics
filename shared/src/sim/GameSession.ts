@@ -37,8 +37,15 @@ import {
   type ArenaModifierId,
 } from '../defs/arenaModifiers.js';
 import { AUGMENTS_BY_TIER, type AugmentId } from '../defs/augments.js';
-import { BEASTS_BY_COST, BEAST_DEFS, BEAST_LIST, getBeastModel } from '../defs/beasts.js';
-import { COMBINED_ITEM_IDS, SIGIL_IDS, combineSigils, isSigil, type ItemId } from '../defs/items.js';
+import {
+  BEASTS_BY_COST,
+  BEASTS_BY_ROLL_TIER,
+  BEAST_DEFS,
+  BEAST_LIST,
+  MYTHIC_MONSTER_IDS,
+  getBeastModel,
+} from '../defs/beasts.js';
+import { COMBINED_ITEM_IDS, ITEM_DEFS, SIGIL_IDS, combineSigils, isSigil, type ItemId } from '../defs/items.js';
 import { ALL_TRAITS } from '../defs/traits.js';
 import {
   benchToWorld,
@@ -52,6 +59,8 @@ import type {
   GameMode,
   GamePhase,
   MatchSummary,
+  MonsterUnlockStatus,
+  MonsterUnlocksSnapshot,
   OwnedUnit,
   PlayerMatchStats,
   PlayerPublicState,
@@ -132,13 +141,12 @@ const ELEMENTAL_HEX_P2_POOL: Array<{ col: number; row: number; kind: ElementalHe
 
 const ALL_ELEMENTAL_HEX_POOL = [...ELEMENTAL_HEX_P1_POOL, ...ELEMENTAL_HEX_P2_POOL];
 
-const TIER_FALLBACK_ORDER: Record<number, readonly number[]> = {
-  1: [1, 2, 3, 4, 5, 7],
-  2: [2, 1, 3, 4, 5, 7],
-  3: [3, 2, 1, 4, 5, 7],
-  4: [4, 3, 2, 1, 5, 7],
-  5: [5, 4, 3, 2, 1, 7],
-  7: [7, 5, 4, 3, 2, 1],
+const TIER_FALLBACK_ORDER: Record<number, readonly (1 | 2 | 3 | 4 | 5)[]> = {
+  1: [1, 2, 3, 4, 5],
+  2: [2, 1, 3, 4, 5],
+  3: [3, 2, 1, 4, 5],
+  4: [4, 3, 2, 1, 5],
+  5: [5, 4, 3, 2, 1],
 };
 
 export class GameSession {
@@ -164,15 +172,25 @@ export class GameSession {
   public players: [InternalPlayer, InternalPlayer];
   public pool = new Map<string, number>();
   public teamMaxedBeastIds = new Set<string>();
+  public maxWaveCleared = 0;
+  public teamTotalKills = 0;
+  public teamThreeStarsCreated = 0;
+  public teamCombinedItemsEquipped = 0;
+  public maxPlayerLevel = 0;
+  public activeTraitCount = 0;
+  public hasMaxTierTrait = false;
+  public unlockedMonsterIds = new Set<string>();
   public roundHistory: RoundResultSummary[] = [];
   public chatLog: string[] = [];
   public hexPings: Array<{ side: Side; col: number; row: number; at: number }> = [];
   public combatSim: CombatSimulator | null = null;
 
   private uidSeq = 1;
+  private combatKillsCountedThisRound = 0;
   private pendingEvents: CombatEvent[] = [];
   private announcedMaxTraits = new Set<TraitId>();
   private announcedApexIds = new Set<string>();
+  private scratchTierWeights = new Int32Array(6);
 
   constructor(roomId: string, mode: GameMode = 'solo', seed: number = Date.now()) {
     this.roomId = roomId;
@@ -221,7 +239,8 @@ export class GameSession {
   private initPool(): void {
     this.pool.clear();
     for (const b of BEAST_LIST) {
-      this.pool.set(b.id, POOL_COUNTS[b.cost]);
+      // Unlock-required 9G Mythic Monsters start at 0 copies and activate 9 copies in sharedPool upon unlock!
+      this.pool.set(b.id, b.unlockRequired ? 0 : POOL_COUNTS[b.cost]);
     }
   }
 
@@ -287,6 +306,15 @@ export class GameSession {
     }
     this.pool.clear();
     this.teamMaxedBeastIds.clear();
+    this.unlockedMonsterIds.clear();
+    this.maxWaveCleared = 0;
+    this.teamTotalKills = 0;
+    this.teamThreeStarsCreated = 0;
+    this.teamCombinedItemsEquipped = 0;
+    this.maxPlayerLevel = 0;
+    this.activeTraitCount = 0;
+    this.hasMaxTierTrait = false;
+    this.combatKillsCountedThisRound = 0;
     this.pendingEvents.length = 0;
     this.elementalHexes.length = 0;
     this.roundHistory.length = 0;
@@ -375,6 +403,7 @@ export class GameSession {
       if (active) this.refreshShopInternal(side, true);
     }
 
+    this.recomputeUnlockMetrics();
     this.generateCurrentWave();
     this.enterAugmentPhase();
   }
@@ -398,6 +427,146 @@ export class GameSession {
     const units = sides.flatMap((s) => this.getBoardUnits(s));
     const emblems = sides.map((s) => this.players[s].emblemTrait).filter((e): e is TraitId => e !== null);
     return countBoardTraits(units, emblems);
+  }
+
+  public recomputeUnlockMetrics(): void {
+    const sides = this.getActiveSides();
+    let equippedCombined = 0;
+    let maxLv = 0;
+    let owned3Stars = 0;
+
+    for (let i = 0; i < sides.length; i++) {
+      const p = this.players[sides[i]];
+      if (!p.active) continue;
+      if (p.level > maxLv) maxLv = p.level;
+      for (let ui = 0; ui < p.units.length; ui++) {
+        const u = p.units[ui];
+        if (u.star >= 3) owned3Stars++;
+        for (let ii = 0; ii < u.items.length; ii++) {
+          if (ITEM_DEFS[u.items[ii]]?.isCombined) equippedCombined++;
+        }
+      }
+    }
+
+    this.teamCombinedItemsEquipped = equippedCombined;
+    this.maxPlayerLevel = maxLv;
+    if (owned3Stars > this.teamThreeStarsCreated) {
+      this.teamThreeStarsCreated = owned3Stars;
+    }
+
+    const traits = this.getCombinedTeamTraits();
+    let activeCount = 0;
+    let maxTier = false;
+    for (let i = 0; i < traits.length; i++) {
+      if (traits[i].tier >= 1) activeCount++;
+      if (traits[i].tier >= 3) maxTier = true;
+    }
+    this.activeTraitCount = activeCount;
+    this.hasMaxTierTrait = maxTier;
+  }
+
+  public checkMonsterUnlocks(): string[] {
+    this.recomputeUnlockMetrics();
+    const isSolo = this.mode === 'solo';
+    const newlyUnlocked: string[] = [];
+
+    const conditions: Record<(typeof MYTHIC_MONSTER_IDS)[number], boolean> = {
+      monster_stone_golem:
+        this.maxWaveCleared >= 10 && this.teamCombinedItemsEquipped >= (isSolo ? 4 : 6),
+      monster_werewolf:
+        this.teamThreeStarsCreated >= (isSolo ? 2 : 3) && this.teamTotalKills >= (isSolo ? 45 : 80),
+      monster_insectoid:
+        this.maxWaveCleared >= 15 &&
+        this.maxPlayerLevel >= 10 &&
+        (this.activeTraitCount >= (isSolo ? 4 : 5) || this.hasMaxTierTrait),
+    };
+
+    for (const id of MYTHIC_MONSTER_IDS) {
+      if (this.unlockedMonsterIds.has(id)) continue;
+      if (!conditions[id]) continue;
+      this.unlockedMonsterIds.add(id);
+      this.pool.set(id, POOL_COUNTS[9]);
+      newlyUnlocked.push(id);
+      const def = BEAST_DEFS[id];
+      this.pendingEvents.push({
+        type: 'monster_unlocked',
+        defId: id,
+        name: def?.name ?? id,
+        subtitle: `Thần Quái 9G đã gia nhập Cửa Hàng Bậc 5 (${POOL_COUNTS[9]} bản sao chung)!`,
+        unlockedCount: this.unlockedMonsterIds.size,
+        totalMonsters: MYTHIC_MONSTER_IDS.length,
+      });
+    }
+    return newlyUnlocked;
+  }
+
+  public getMonsterUnlocksSnapshot(): MonsterUnlocksSnapshot {
+    this.recomputeUnlockMetrics();
+    const isSolo = this.mode === 'solo';
+    const golemItemsTarget = isSolo ? 4 : 6;
+    const wolfStarsTarget = isSolo ? 2 : 3;
+    const wolfKillsTarget = isSolo ? 45 : 80;
+    const insectTraitsTarget = isSolo ? 4 : 5;
+
+    const monsters: MonsterUnlockStatus[] = [
+      {
+        id: 'monster_stone_golem',
+        unlocked: this.unlockedMonsterIds.has('monster_stone_golem'),
+        checks: [
+          { label: 'Vượt Boss Lv.10', current: Math.min(10, this.maxWaveCleared), target: 10, done: this.maxWaveCleared >= 10 },
+          {
+            label: 'Đồ hoàn chỉnh đang đeo',
+            current: Math.min(golemItemsTarget, this.teamCombinedItemsEquipped),
+            target: golemItemsTarget,
+            done: this.teamCombinedItemsEquipped >= golemItemsTarget,
+          },
+        ],
+      },
+      {
+        id: 'monster_werewolf',
+        unlocked: this.unlockedMonsterIds.has('monster_werewolf'),
+        checks: [
+          {
+            label: 'Ghép Linh Thú 3★',
+            current: Math.min(wolfStarsTarget, this.teamThreeStarsCreated),
+            target: wolfStarsTarget,
+            done: this.teamThreeStarsCreated >= wolfStarsTarget,
+          },
+          {
+            label: 'Hạ gục quái địch',
+            current: Math.min(wolfKillsTarget, this.teamTotalKills),
+            target: wolfKillsTarget,
+            done: this.teamTotalKills >= wolfKillsTarget,
+          },
+        ],
+      },
+      {
+        id: 'monster_insectoid',
+        unlocked: this.unlockedMonsterIds.has('monster_insectoid'),
+        checks: [
+          { label: 'Vượt Boss Lv.15', current: Math.min(15, this.maxWaveCleared), target: 15, done: this.maxWaveCleared >= 15 },
+          { label: 'Đạt Cấp >= 10', current: Math.min(10, this.maxPlayerLevel), target: 10, done: this.maxPlayerLevel >= 10 },
+          {
+            label: `Kích hoạt >= ${insectTraitsTarget} Tộc/Hệ (hoặc mốc Tối Đa)`,
+            current: this.hasMaxTierTrait ? insectTraitsTarget : Math.min(insectTraitsTarget, this.activeTraitCount),
+            target: insectTraitsTarget,
+            done: this.activeTraitCount >= insectTraitsTarget || this.hasMaxTierTrait,
+          },
+        ],
+      },
+    ];
+
+    return {
+      unlockedIds: Array.from(this.unlockedMonsterIds),
+      maxWaveCleared: this.maxWaveCleared,
+      teamTotalKills: this.teamTotalKills,
+      teamThreeStarsCreated: this.teamThreeStarsCreated,
+      teamCombinedItemsEquipped: this.teamCombinedItemsEquipped,
+      maxPlayerLevel: this.maxPlayerLevel,
+      activeTraitCount: this.activeTraitCount,
+      hasMaxTierTrait: this.hasMaxTierTrait,
+      monsters,
+    };
   }
 
   private checkJointMaxTraitAnnouncement(): void {
@@ -547,6 +716,7 @@ export class GameSession {
       default:
         break;
     }
+    this.checkMonsterUnlocks();
   }
 
   public grantUnitToBench(side: Side, defId: string): OwnedUnit | null {
@@ -600,6 +770,7 @@ export class GameSession {
       if (colossiCount >= 1) p.stats.used2Colossi = true;
     }
     this.checkJointMaxTraitAnnouncement();
+    this.checkMonsterUnlocks();
   }
 
   private takeFromPool(defId: string): boolean {
@@ -644,6 +815,25 @@ export class GameSession {
     const reuseShop = p.shop.length === SHOP_SIZE;
     const numTiers = SHOP_TIERS.length;
 
+    // Precompute remaining available pool weight per rollTier (1..5) ONCE per roll (zero allocations!)
+    const tierW = this.scratchTierWeights;
+    tierW.fill(-1);
+
+    const getTierWeight = (t: 1 | 2 | 3 | 4 | 5): number => {
+      if (tierW[t] !== -1) return tierW[t];
+      const list = BEASTS_BY_ROLL_TIER[t];
+      let totalW = 0;
+      for (let bi = 0; bi < list.length; bi++) {
+        const b = list[bi];
+        if (hasMaxed && maxed.has(b.id)) continue;
+        if (b.unlockRequired && !this.unlockedMonsterIds.has(b.id)) continue;
+        const cnt = this.pool.get(b.id) ?? 0;
+        if (cnt > 0) totalW += cnt;
+      }
+      tierW[t] = totalW;
+      return totalW;
+    };
+
     for (let i = 0; i < SHOP_SIZE; i++) {
       const roll = this.rng.next() * 100;
       let acc = 0;
@@ -660,20 +850,15 @@ export class GameSession {
       let chosen: string | null = null;
 
       for (let oi = 0; oi < tierOrder.length; oi++) {
-        const list = BEASTS_BY_COST[tierOrder[oi]];
-        if (!list) continue;
-        let totalW = 0;
-        for (let bi = 0; bi < list.length; bi++) {
-          const b = list[bi];
-          if (hasMaxed && maxed.has(b.id)) continue;
-          const cnt = this.pool.get(b.id) ?? 0;
-          if (cnt > 0) totalW += cnt;
-        }
+        const candTier = tierOrder[oi];
+        const totalW = getTierWeight(candTier);
         if (totalW > 0) {
+          const list = BEASTS_BY_ROLL_TIER[candTier];
           let w = this.rng.next() * totalW;
           for (let bi = 0; bi < list.length; bi++) {
             const b = list[bi];
             if (hasMaxed && maxed.has(b.id)) continue;
+            if (b.unlockRequired && !this.unlockedMonsterIds.has(b.id)) continue;
             const cnt = this.pool.get(b.id) ?? 0;
             if (cnt <= 0) continue;
             w -= cnt;
@@ -684,13 +869,14 @@ export class GameSession {
         }
       }
 
-      // Extreme edge case: team owns 3★ of 100% of all remaining pool beasts
+      // Extreme edge case: team owns 3★ of 100% of all remaining pool beasts (still NEVER leak locked 9G!)
       if (!chosen) {
         for (let oi = 0; oi < tierOrder.length && !chosen; oi++) {
-          const list = BEASTS_BY_COST[tierOrder[oi]];
+          const list = BEASTS_BY_ROLL_TIER[tierOrder[oi]];
           if (!list) continue;
           for (let bi = 0; bi < list.length; bi++) {
             const b = list[bi];
+            if (b.unlockRequired && !this.unlockedMonsterIds.has(b.id)) continue;
             if ((this.pool.get(b.id) ?? 0) > 0) {
               chosen = b.id;
               break;
@@ -737,6 +923,7 @@ export class GameSession {
 
   public addXp(side: Side, amount: number): void {
     const p = this.players[side];
+    const prevLv = p.level;
     p.xp += amount;
     while (p.level < MAX_LEVEL) {
       const req = LEVEL_XP_REQ[p.level];
@@ -746,6 +933,7 @@ export class GameSession {
       } else break;
     }
     if (p.level >= MAX_LEVEL) p.xp = 0;
+    if (p.level > prevLv) this.checkMonsterUnlocks();
   }
 
   private findFreeBenchSlot(side: Side): number {
@@ -814,7 +1002,7 @@ export class GameSession {
       items: [],
     };
     p.units.push(unit);
-    if (def.cost === 7 && !this.announcedApexIds.has(`${side}:${def.id}:1`)) {
+    if ((def.cost === 7 || def.cost === 9) && !this.announcedApexIds.has(`${side}:${def.id}:1`)) {
       this.announcedApexIds.add(`${side}:${def.id}:1`);
       const bp = benchToWorld(unit.benchIndex === 99 ? 0 : unit.benchIndex);
       this.pendingEvents.push({
@@ -826,6 +1014,7 @@ export class GameSession {
         x: bp.x,
         z: bp.z,
         isTwoSlot: def.slotCost === 2,
+        cost: def.cost,
       });
     }
     this.tryAutoMerge(side);
@@ -910,11 +1099,12 @@ export class GameSession {
           if (nextStar === 2) p.stats.evolutions2Star++;
           if (nextStar === 3) {
             p.stats.evolutions3Star++;
+            this.teamThreeStarsCreated++;
             this.teamMaxedBeastIds.add(defId);
           }
 
           const keepDef = BEAST_DEFS[defId];
-          if (keepDef?.cost === 7) {
+          if (keepDef?.cost === 7 || keepDef?.cost === 9) {
             this.pendingEvents.push({
               type: 'apex_arrival',
               side,
@@ -924,6 +1114,7 @@ export class GameSession {
               x: wp.x,
               z: wp.z,
               isTwoSlot: keepDef.slotCost === 2,
+              cost: keepDef.cost,
             });
           }
 
@@ -934,6 +1125,7 @@ export class GameSession {
         if (changed) break;
       }
     }
+    if (mergedCount > 0) this.checkMonsterUnlocks();
     return mergedCount;
   }
 
@@ -1013,6 +1205,7 @@ export class GameSession {
       unit.row = targetRow;
       unit.benchIndex = -1;
       this.checkJointMaxTraitAnnouncement();
+      this.checkMonsterUnlocks();
       return { ok: true };
     } else {
       const targetIdx = Math.max(0, Math.min(BENCH_SIZE - 1, benchIndex ?? this.findFreeBenchSlot(side)));
@@ -1036,6 +1229,7 @@ export class GameSession {
       }
       unit.location = 'bench';
       unit.benchIndex = targetIdx;
+      this.checkMonsterUnlocks();
       return { ok: true };
     }
   }
@@ -1071,6 +1265,7 @@ export class GameSession {
       z: wp.z,
       gold: refund,
     });
+    this.checkMonsterUnlocks();
     return { ok: true, goldGained: refund };
   }
 
@@ -1092,6 +1287,7 @@ export class GameSession {
         if (combined) {
           unit.items[existingIdx] = combined;
           p.items.splice(itemIndex, 1);
+          this.checkMonsterUnlocks();
           return { ok: true, combined };
         }
       }
@@ -1100,6 +1296,7 @@ export class GameSession {
     if (unit.items.length >= MAX_ITEMS_PER_UNIT) return { ok: false, reason: 'Thú đã đeo tối đa 3 trang bị.' };
     unit.items.push(item);
     p.items.splice(itemIndex, 1);
+    this.checkMonsterUnlocks();
     return { ok: true };
   }
 
@@ -1115,6 +1312,7 @@ export class GameSession {
     p.items.push(...unit.items);
     unit.items = [];
     p.removers--;
+    this.checkMonsterUnlocks();
     return { ok: true };
   }
 
@@ -1172,11 +1370,13 @@ export class GameSession {
     for (const s of this.getActiveSides()) {
       this.autoFillBoardIfUnderCap(s);
     }
+    this.checkMonsterUnlocks();
 
     if (!this.nextEnemyWave || this.nextEnemyWave.level !== this.level) {
       this.generateCurrentWave();
     }
 
+    this.combatKillsCountedThisRound = 0;
     this.phase = 'combat';
     this.phaseDurationSec = COMBAT_MAX_SEC;
     this.phaseEndsAt = Date.now() + COMBAT_MAX_SEC * 1000;
@@ -1201,12 +1401,27 @@ export class GameSession {
 
     this.combatSim.step();
     const frame = this.combatSim.getSnapshot();
-    const extraEvents = this.drainEvents();
-    if (extraEvents.length > 0) frame.events.push(...extraEvents);
+
+    // Track enemy non-summon deaths live so 9G kill thresholds unlock immediately mid-fight!
+    let roundKillsDelta = 0;
+    for (let i = 0; i < frame.events.length; i++) {
+      const ev = frame.events[i];
+      if (ev.type === 'death' && ev.team === 1 && !ev.isSummon) {
+        roundKillsDelta++;
+      }
+    }
+    if (roundKillsDelta > 0) {
+      this.teamTotalKills += roundKillsDelta;
+      this.combatKillsCountedThisRound += roundKillsDelta;
+      this.checkMonsterUnlocks();
+    }
 
     if (this.combatSim.finished) {
       this.resolveCombatEnd();
     }
+
+    const extraEvents = this.drainEvents();
+    if (extraEvents.length > 0) frame.events.push(...extraEvents);
     return frame;
   }
 
@@ -1215,8 +1430,10 @@ export class GameSession {
     if (!res) return;
 
     // Accumulate per-unit & per-player damage totals
+    let killsFromMeter = 0;
     for (const entry of res.damageMeter) {
       if (entry.isSummon || entry.team !== 0) continue;
+      killsFromMeter += entry.kills;
       const side: Side = entry.ownerSide === 1 ? 1 : 0;
       const p = this.players[side];
       const dmg = entry.physical + entry.magic + entry.trueDmg;
@@ -1236,6 +1453,10 @@ export class GameSession {
       prev.kills += entry.kills;
       p.stats.unitDamageTotals[entry.defId] = prev;
     }
+    if (killsFromMeter > this.combatKillsCountedThisRound) {
+      this.teamTotalKills += killsFromMeter - this.combatKillsCountedThisRound;
+      this.combatKillsCountedThisRound = killsFromMeter;
+    }
 
     const bossLevel = isBossLevel(this.level);
     let damageTaken = 0;
@@ -1243,6 +1464,7 @@ export class GameSession {
     let rewardsNote = '';
 
     if (res.winnerSide === 0) {
+      this.maxWaveCleared = Math.max(this.maxWaveCleared, this.level);
       for (const s of this.getActiveSides()) {
         const p = this.players[s];
         p.gold += 1;
@@ -1360,6 +1582,8 @@ export class GameSession {
       p.gold += baseRoundIncome(nextLevel) + this.getInterest(s) + streakBonus(Math.abs(p.streak));
       this.addXp(s, AUTO_ROUND_XP);
     }
+
+    this.checkMonsterUnlocks();
 
     this.phase = 'round_result';
     this.phaseDurationSec = ROUND_RESULT_SEC;
@@ -1510,6 +1734,7 @@ export class GameSession {
       players: [toPub(this.players[0]), toPub(this.players[1])],
       lastRoundSummary: this.lastRoundSummary,
       matchSummary: this.matchSummary,
+      monsterUnlocks: this.getMonsterUnlocksSnapshot(),
       poolRemaining: this.getPoolRemaining(),
       mySide,
     };

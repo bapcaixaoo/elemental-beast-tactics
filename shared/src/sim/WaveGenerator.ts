@@ -5,7 +5,7 @@ import {
   isBossLevel,
   type TraitId,
 } from '../constants.js';
-import { BEASTS_BY_COST, BEAST_DEFS, BEAST_LIST, PVE_MONSTER_DEFS } from '../defs/beasts.js';
+import { BEASTS_BY_COST, BEAST_DEFS, BEAST_LIST, MYTHIC_MONSTER_IDS, PVE_MONSTER_DEFS } from '../defs/beasts.js';
 import { COMBINED_ITEM_IDS, SIGIL_IDS, type ItemId } from '../defs/items.js';
 import { ALL_ELEMENTS, ALL_ORIGINS } from '../defs/traits.js';
 import type { SeededRng } from './rng.js';
@@ -41,6 +41,12 @@ const BOSS_ROTATION: Array<{ defId: string; title: string }> = [
   { defId: 'dino_trex', title: 'Hỏa Long T-Rex' },
   { defId: 'ocean_megalodon', title: 'Cự Sa Megalodon' },
   { defId: 'plains_mammoth', title: 'Băng Ma Mút Chúa' },
+];
+
+const ENDLESS_MYTHIC_BOSSES: Array<{ defId: string; title: string }> = [
+  { defId: 'monster_stone_golem', title: 'Thần Quái Cự Thạch Golem' },
+  { defId: 'monster_werewolf', title: 'Lang Vương Huyết Nguyệt' },
+  { defId: 'monster_insectoid', title: 'Trùng Đế Ngoại Tinh' },
 ];
 
 // Ordered enemy placement hexes across upper half (row 0..4, col 0..9, 50 hexes), centered outward
@@ -204,9 +210,20 @@ export function generateEnemyWave(
         );
       }
 
-      // 4) 17 Cận Vệ 2★/1★ Đồng Bộ Tộc/Hệ (kích Dino 6, Ocean 4, Plains 4, Fire 4, Holy 4 -> tổng ĐÚNG 24 slot!)
+      // 4) 1 Đại Tướng Thần Quái 9G (2★, 1 Slot) + 16 Cận Vệ 2★/1★ Đồng Bộ Tộc/Hệ -> tổng ĐÚNG 24 slot!
+      const lv25MythicId = rng.pick([...MYTHIC_MONSTER_IDS]);
+      const lv25MythicRanged = (BEAST_DEFS[lv25MythicId]?.range ?? 1) >= 2;
+      tryPushUnit(
+        lv25MythicId,
+        2,
+        lv25MythicRanged ? BACK_HEXES : FRONT_HEXES,
+        false,
+        0.64,
+        0.64,
+        [lv25MythicId === 'monster_stone_golem' ? 'item_holy_glacier_plate' : lv25MythicId === 'monster_werewolf' ? 'item_abyssal_reaper_scythe' : 'item_emerald_overlord_staff']
+      );
+
       const escorts2Star: Array<{ id: string; star: 1 | 2; ranged?: boolean; items?: ItemId[] }> = [
-        { id: 'ocean_megalodon', star: 2, items: ['item_abyssal_reaper_scythe'] },
         { id: 'sky_phoenix', star: 2, ranged: true, items: ['item_magma_venom_staff'] },
         { id: 'dino_spino', star: 2 },
         { id: 'dino_trike', star: 2 },
@@ -260,6 +277,17 @@ export function generateEnemyWave(
       tryPushUnit('dino_trex', 3, FRONT_HEXES, false, 0.72, 0.73, ['item_frostfire_blades']);
       tryPushUnit('plains_mammoth', 3, FRONT_HEXES, false, 0.72, 0.73, ['item_holy_glacier_plate']);
 
+      const soloMythicId = rng.pick([...MYTHIC_MONSTER_IDS]);
+      tryPushUnit(
+        soloMythicId,
+        1,
+        (BEAST_DEFS[soloMythicId]?.range ?? 1) >= 2 ? BACK_HEXES : FRONT_HEXES,
+        false,
+        0.68,
+        0.68,
+        []
+      );
+
       const soloEscorts: Array<{ id: string; ranged?: boolean }> = [
         { id: 'dino_spino' },
         { id: 'dino_trike' },
@@ -269,7 +297,6 @@ export function generateEnemyWave(
         { id: 'plains_hippo' },
         { id: 'plains_deer', ranged: true },
         { id: 'sky_phoenix', ranged: true },
-        { id: 'jungle_saber' },
       ];
       for (const esc of soloEscorts) {
         if (usedSlots >= maxEnemySlots) break;
@@ -337,7 +364,7 @@ export function generateEnemyWave(
   if (isBoss) {
     const rot =
       safeLevel > FINAL_BOSS_LEVEL
-        ? BOSS_ROTATION[(Math.floor(safeLevel / 5) + 1) % BOSS_ROTATION.length]
+        ? ENDLESS_MYTHIC_BOSSES[Math.floor((safeLevel - 26) / 5) % ENDLESS_MYTHIC_BOSSES.length]
         : BOSS_ROTATION[(Math.floor(safeLevel / 5) - 1) % BOSS_ROTATION.length];
     const bossDefId = safeLevel >= 30 && safeLevel % 10 === 0 ? 'apex_giganoto' : rot.defId;
     title =
@@ -363,6 +390,19 @@ export function generateEnemyWave(
       bossAdMult,
       bossItems,
       `ew_${safeLevel}_boss`
+    );
+  } else if (safeLevel > FINAL_BOSS_LEVEL && usedSlots < targetSlots) {
+    // Endless 26+: 1 Mythic Monster 9G lieutenant joins as elite vanguard (strictly <= 24/14 slots!)
+    const ltId = rng.pick([...MYTHIC_MONSTER_IDS]);
+    const ltRanged = (BEAST_DEFS[ltId]?.range ?? 1) >= 2;
+    tryPushUnit(
+      ltId,
+      2,
+      ltRanged ? BACK_HEXES : FRONT_HEXES,
+      false,
+      hpMult * 0.85,
+      adMult * 0.85,
+      [rng.pick(COMBINED_ITEM_IDS)]
     );
   }
 

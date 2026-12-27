@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { COMBAT_MAX_SEC, FINAL_BOSS_LEVEL, LOW_HP_WARNING } from '@ebt/shared';
+import { BEAST_DEFS, COMBAT_MAX_SEC, FINAL_BOSS_LEVEL, LOW_HP_WARNING, MYTHIC_MONSTER_IDS } from '@ebt/shared';
 import { useGameStore } from '../store/gameStore';
 import { NetClient } from '../net/NetClient';
 import { AudioManager } from '../audio/AudioManager';
@@ -18,6 +18,7 @@ export function TopBar() {
   const setCodexOpen = useGameStore((s) => s.setCodexOpen);
   const pingMode = useGameStore((s) => s.pingMode);
   const setPingMode = useGameStore((s) => s.setPingMode);
+  const setHoveredTooltip = useGameStore((s) => s.setHoveredTooltip);
 
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -159,6 +160,53 @@ export function TopBar() {
           <EmoteIcon name="emote_exclamation" size={15} />
           <span className="key-mini">Q</span>
         </button>
+
+        {(() => {
+          const unlocks = st.monsterUnlocks;
+          const unlockedCount = unlocks?.unlockedIds.length ?? 0;
+          const totalCount = MYTHIC_MONSTER_IDS.length;
+          const buildTip = () => {
+            const lines: string[] = [
+              `THẦN QUÁI 9G (${unlockedCount}/${totalCount}) — Dùng chung tỷ lệ Bậc 5`,
+            ];
+            for (const ms of unlocks?.monsters ?? []) {
+              const name = BEAST_DEFS[ms.id]?.name ?? ms.id;
+              if (ms.unlocked) {
+                lines.push(`★ ${name}: ĐÃ MỞ KHÓA (9 bản sao trong Shop Bậc 5)`);
+              } else {
+                const prog = ms.checks
+                  .map((c) => `${c.done ? '✓' : '○'} ${c.label}: ${c.current}/${c.target}`)
+                  .join(' · ');
+                lines.push(`🔒 ${name}: ${prog}`);
+              }
+            }
+            lines.push('Click để xem chi tiết trong Bách Khoa.');
+            return lines.join('\n');
+          };
+          return (
+            <button
+              className={`btn icon-btn ebt-monster-pill ${unlockedCount > 0 ? 'unlocked' : ''} ${unlockedCount >= totalCount ? 'all-unlocked' : ''}`}
+              onClick={() => {
+                setCodexOpen(true, 'beasts', 9);
+                AudioManager.playSfx('ui_open');
+              }}
+              onMouseEnter={(e) =>
+                setHoveredTooltip({
+                  text: buildTip(),
+                  color: unlockedCount > 0 ? '#e11d48' : '#d97706',
+                  x: Math.max(8, e.clientX - 240),
+                  y: 52,
+                })
+              }
+              onMouseLeave={() => setHoveredTooltip(null)}
+            >
+              <EmoteIcon name={unlockedCount > 0 ? 'emote_stars' : 'emote_question'} size={15} />
+              <span style={{ fontSize: 11, fontWeight: 900 }}>
+                9G ({unlockedCount}/{totalCount})
+              </span>
+            </button>
+          );
+        })()}
 
         <button
           className={`btn icon-btn ${codexOpen ? 'btn-primary' : ''}`}

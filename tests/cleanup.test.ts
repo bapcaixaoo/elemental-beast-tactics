@@ -46,6 +46,34 @@ describe('End-Game / Reset / Close-Room Memory Leak & Resource Cleanup Suite', (
         if (s.phase === 'round_result') s.advanceAfterRoundResult();
       }
 
+      // Unlock 9G monsters during the match so cleanup of unlockedMonsterIds & counters is verified every cycle!
+      s.maxWaveCleared = 15;
+      s.teamThreeStarsCreated = 3;
+      s.teamTotalKills = 85;
+      s.players[0].level = 11;
+      s.players[0].units.push({
+        uid: `cln_items_${i}`,
+        defId: 'dino_raptor',
+        star: 3,
+        location: 'bench',
+        col: 0,
+        row: 6,
+        benchIndex: 10,
+        items: ['item_frostfire_blades', 'item_storm_rageblade', 'item_sunfire_aegis'],
+      });
+      s.players[1].units.push({
+        uid: `cln_items2_${i}`,
+        defId: 'ocean_turtle',
+        star: 2,
+        location: 'bench',
+        col: 5,
+        row: 6,
+        benchIndex: 10,
+        items: ['item_elderwood_heart', 'item_soulbane_orb', 'item_yinyang_crown'],
+      });
+      s.checkMonsterUnlocks();
+      expect(s.unlockedMonsterIds.size).toBeGreaterThanOrEqual(2);
+
       // Trigger rematch (which must clean up match 1 completely and increment matchEpoch)
       const prevEpoch = s.matchEpoch;
       s.phase = 'game_over';
@@ -53,6 +81,11 @@ describe('End-Game / Reset / Close-Room Memory Leak & Resource Cleanup Suite', (
       expect(s.matchEpoch).toBeGreaterThan(prevEpoch);
       expect(s.roundHistory.length).toBe(0);
       expect(s.hexPings.length).toBe(0);
+      expect(s.unlockedMonsterIds.size).toBe(0);
+      expect(s.maxWaveCleared).toBe(0);
+      expect(s.teamTotalKills).toBe(0);
+      expect(s.teamThreeStarsCreated).toBe(0);
+      expect(s.teamCombinedItemsEquipped).toBe(0);
       expect(s.level).toBe(1);
 
       // Destroy room cleanly
@@ -62,6 +95,14 @@ describe('End-Game / Reset / Close-Room Memory Leak & Resource Cleanup Suite', (
       expect(s.combatSim).toBeNull();
       expect(s.pool.size).toBe(0);
       expect(s.teamMaxedBeastIds.size).toBe(0);
+      expect(s.unlockedMonsterIds.size).toBe(0);
+      expect(s.maxWaveCleared).toBe(0);
+      expect(s.teamTotalKills).toBe(0);
+      expect(s.teamThreeStarsCreated).toBe(0);
+      expect(s.teamCombinedItemsEquipped).toBe(0);
+      expect(s.maxPlayerLevel).toBe(0);
+      expect(s.activeTraitCount).toBe(0);
+      expect(s.hasMaxTierTrait).toBe(false);
       expect(s.roundHistory.length).toBe(0);
       expect(s.elementalHexes.length).toBe(0);
       expect(s.players[0].units.length).toBe(0);
@@ -106,6 +147,7 @@ describe('End-Game / Reset / Close-Room Memory Leak & Resource Cleanup Suite', (
     store.setSelectedUnitUid('u1');
     store.setDraggingItemIndex(0);
     store.setPingMode(true);
+    store.setCodexOpen(true, 'beasts', 9);
     store.pushBanner({ title: 'Test', subtitle: 'Sub', color: '#fff', emote: 'emote_star' });
     store.showError('Test err');
 
@@ -118,6 +160,7 @@ describe('End-Game / Reset / Close-Room Memory Leak & Resource Cleanup Suite', (
     expect(after.selectedUnitUid).toBeNull();
     expect(after.draggingItemIndex).toBeNull();
     expect(after.pingMode).toBe(false);
+    expect(after.codexCostFilter).toBe(0);
     expect(after.banner).toBeNull();
     expect(after.toastError).toBeNull();
     expect(after.myShop.length).toBe(0);

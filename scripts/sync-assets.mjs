@@ -133,6 +133,10 @@ const ANIMAL_FILES = [
   'dinosaur/giganotosaurus.glb',
   'Jungle/woolly-rhinoceros.glb',
   'fish/livyatan.glb',
+  // Thần Quái 9 Vàng (3 — .obj -> sculpted PBR .glb)
+  'monster/stone-golem.obj',
+  'monster/werewolf-creature.obj',
+  'monster/insectoid-alien.obj',
 ];
 
 const KENNEY_PACKS = [
@@ -384,17 +388,271 @@ async function runGltfOptimize(input, output, args) {
   }
 }
 
+function hash3(x, y, z) {
+  const s = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+function smoothNoise3(x, y, z) {
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+  const fx = x - ix, fy = y - iy, fz = z - iz;
+  const u = fx * fx * (3 - 2 * fx);
+  const v = fy * fy * (3 - 2 * fy);
+  const w = fz * fz * (3 - 2 * fz);
+  const c000 = hash3(ix, iy, iz), c100 = hash3(ix + 1, iy, iz);
+  const c010 = hash3(ix, iy + 1, iz), c110 = hash3(ix + 1, iy + 1, iz);
+  const c001 = hash3(ix, iy, iz + 1), c101 = hash3(ix + 1, iy, iz + 1);
+  const c011 = hash3(ix, iy + 1, iz + 1), c111 = hash3(ix + 1, iy + 1, iz + 1);
+  const x00 = c000 + (c100 - c000) * u;
+  const x10 = c010 + (c110 - c010) * u;
+  const x01 = c001 + (c101 - c001) * u;
+  const x11 = c011 + (c111 - c011) * u;
+  const y0 = x00 + (x10 - x00) * v;
+  const y1 = x01 + (x11 - x01) * v;
+  return y0 + (y1 - y0) * w;
+}
+
+function clamp01(n) {
+  return n < 0 ? 0 : n > 1 ? 1 : n;
+}
+
+function mix3(a, b, t) {
+  const k = clamp01(t);
+  return [
+    a[0] + (b[0] - a[0]) * k,
+    a[1] + (b[1] - a[1]) * k,
+    a[2] + (b[2] - a[2]) * k,
+  ];
+}
+
+function computeMonsterVertexColor(styleKey, nx, ny, nz, normalX, normalY, normalZ) {
+  // nx, nz in [-1, 1], ny in [0, 1] (bottom to top)
+  const cavity = clamp01(0.45 + 0.55 * (normalY * 0.55 + Math.abs(normalZ) * 0.3 + Math.abs(normalX) * 0.15));
+  const fbm =
+    smoothNoise3(nx * 5.2 + 3, ny * 6.4 + 1, nz * 5.2 + 7) * 0.65 +
+    smoothNoise3(nx * 12.5, ny * 14.0, nz * 12.5) * 0.35;
+
+  if (styleKey === 'stone-golem') {
+    const stoneBase = [0.46, 0.50, 0.54];
+    const crevice = [0.22, 0.25, 0.29];
+    const highlight = [0.68, 0.72, 0.75];
+    const runeGold = [0.95, 0.80, 0.30];
+    const runeJade = [0.25, 0.85, 0.65];
+
+    let col = mix3(crevice, stoneBase, clamp01(cavity * 0.75 + fbm * 0.45));
+    col = mix3(col, highlight, clamp01((normalY - 0.35) * 0.85 + ny * 0.18));
+
+    // Glowing rune core on upper chest & shoulder seams
+    const chestDist = Math.hypot(nx * 1.15, (ny - 0.66) * 2.4, (nz - 0.35) * 1.4);
+    const chestGlow = clamp01(1 - chestDist * 2.2);
+    if (chestGlow > 0.05) col = mix3(col, runeGold, chestGlow * 0.88);
+
+    const veinWave = Math.abs(Math.sin(nx * 9.5 + ny * 11.0 + fbm * 4.5));
+    if (veinWave < 0.09 && ny > 0.25 && ny < 0.88) {
+      col = mix3(col, runeJade, 0.68);
+    }
+    return col;
+  }
+
+  if (styleKey === 'werewolf-creature') {
+    const darkFur = [0.24, 0.22, 0.30];
+    const shadowFur = [0.14, 0.12, 0.18];
+    const moonSilver = [0.58, 0.60, 0.72];
+    const crimson = [0.88, 0.16, 0.24];
+
+    const streak = smoothNoise3(nx * 14, ny * 5, nz * 14);
+    let col = mix3(shadowFur, darkFur, clamp01(cavity * 0.65 + streak * 0.5));
+    // Moonlit silver fur along shoulders, back & brow ridges
+    const ridgeMask = clamp01((normalY + 0.15) * 0.75 * ny + streak * 0.25 - 0.2);
+    col = mix3(col, moonSilver, ridgeMask * 0.78);
+
+    // Blood-moon crimson mane, snout & clawed extremities
+    const maneMask = clamp01(1 - Math.hypot(nx * 1.1, (ny - 0.76) * 3.0) * 1.6);
+    const clawMask = ny < 0.18 || (Math.abs(nx) > 0.68 && ny < 0.52) ? 0.82 : 0;
+    const snoutMask = ny > 0.74 && nz > 0.35 ? 0.75 : 0;
+    const accent = Math.max(maneMask * 0.55, clawMask, snoutMask);
+    if (accent > 0.05) col = mix3(col, crimson, accent);
+    return col;
+  }
+
+  // insectoid-alien
+  const chitinBase = [0.26, 0.14, 0.42];
+  const deepVoid = [0.13, 0.08, 0.24];
+  const bioEmerald = [0.20, 0.92, 0.48];
+  const voidViolet = [0.65, 0.25, 0.95];
+
+  let col = mix3(deepVoid, chitinBase, clamp01(cavity * 0.7 + fbm * 0.4));
+  // Iridescent violet carapace sheen
+  const sheen = clamp01(Math.abs(normalX * 0.5 + normalY * 0.7) * 0.9 + fbm * 0.2 - 0.25);
+  col = mix3(col, voidViolet, sheen * 0.58);
+
+  // Venomous emerald bio-luminescent thorax segments, carapace ridges & mandibles
+  const ribBand = Math.abs(Math.sin(ny * 22.0 + fbm * 2.5));
+  const thoraxMask = ny > 0.32 && ny < 0.82 && ribBand < 0.20 ? 0.72 : 0;
+  const headGlow = ny > 0.76 && nz > 0.12 ? clamp01((ny - 0.74) * 3.4) * 0.82 : 0;
+  const bio = Math.max(thoraxMask, headGlow);
+  if (bio > 0.05) col = mix3(col, bioEmerald, bio);
+  return col;
+}
+
+async function convertObjToGlb(srcObjPath, dstTmpGlbPath, styleKey) {
+  const { Document, NodeIO } = await import('./node_modules/@gltf-transform/core/dist/index.js');
+  const txt = fs.readFileSync(srcObjPath, 'utf8');
+  const lines = txt.split(/\r?\n/);
+
+  const rawV = [];
+  const rawVt = [];
+  const rawVn = [];
+  const faces = [];
+
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line || line[0] === '#') continue;
+    const p = line.split(/\s+/);
+    const tag = p[0];
+    if (tag === 'v' && p.length >= 4) {
+      const x = Number(p[1]), y = Number(p[2]), z = Number(p[3]);
+      rawV.push(x, y, z);
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (z < minZ) minZ = z;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+      if (z > maxZ) maxZ = z;
+    } else if (tag === 'vt' && p.length >= 3) {
+      rawVt.push(Number(p[1]), 1 - Number(p[2]));
+    } else if (tag === 'vn' && p.length >= 4) {
+      rawVn.push(Number(p[1]), Number(p[2]), Number(p[3]));
+    } else if (tag === 'f' && p.length >= 4) {
+      const verts = [];
+      for (let k = 1; k < p.length; k++) {
+        const seg = p[k].split('/');
+        const viRaw = parseInt(seg[0], 10);
+        const tiRaw = seg[1] ? parseInt(seg[1], 10) : 0;
+        const niRaw = seg[2] ? parseInt(seg[2], 10) : 0;
+        const vCount = rawV.length / 3;
+        const tCount = rawVt.length / 2;
+        const nCount = rawVn.length / 3;
+        const vi = viRaw < 0 ? vCount + viRaw : viRaw - 1;
+        const ti = tiRaw === 0 ? -1 : tiRaw < 0 ? tCount + tiRaw : tiRaw - 1;
+        const ni = niRaw === 0 ? -1 : niRaw < 0 ? nCount + niRaw : niRaw - 1;
+        verts.push([vi, ti, ni]);
+      }
+      for (let k = 1; k < verts.length - 1; k++) {
+        faces.push(verts[0], verts[k], verts[k + 1]);
+      }
+    }
+  }
+
+  const cx = (minX + maxX) * 0.5;
+  const cz = (minZ + maxZ) * 0.5;
+  const halfX = Math.max(1e-4, (maxX - minX) * 0.5);
+  const spanY = Math.max(1e-4, maxY - minY);
+  const halfZ = Math.max(1e-4, (maxZ - minZ) * 0.5);
+
+  const vertMap = new Map();
+  const outPos = [];
+  const outNorm = [];
+  const outUv = [];
+  const outCol = [];
+  const outIdx = [];
+
+  for (let i = 0; i < faces.length; i++) {
+    const [vi, ti, ni] = faces[i];
+    const key = `${vi}|${ti}|${ni}`;
+    let idx = vertMap.get(key);
+    if (idx === undefined) {
+      idx = outPos.length / 3;
+      vertMap.set(key, idx);
+
+      const x = rawV[vi * 3] ?? 0;
+      const y = rawV[vi * 3 + 1] ?? 0;
+      const z = rawV[vi * 3 + 2] ?? 0;
+      outPos.push(x, y, z);
+
+      let nx = ni >= 0 ? (rawVn[ni * 3] ?? 0) : 0;
+      let ny = ni >= 0 ? (rawVn[ni * 3 + 1] ?? 1) : 1;
+      let nz = ni >= 0 ? (rawVn[ni * 3 + 2] ?? 0) : 0;
+      const nLen = Math.hypot(nx, ny, nz) || 1;
+      nx /= nLen; ny /= nLen; nz /= nLen;
+      outNorm.push(nx, ny, nz);
+
+      const u = ti >= 0 ? (rawVt[ti * 2] ?? 0) : 0;
+      const v = ti >= 0 ? (rawVt[ti * 2 + 1] ?? 0) : 0;
+      outUv.push(u, v);
+
+      const col = computeMonsterVertexColor(
+        styleKey,
+        (x - cx) / halfX,
+        (y - minY) / spanY,
+        (z - cz) / halfZ,
+        nx,
+        ny,
+        nz
+      );
+      outCol.push(col[0], col[1], col[2]);
+    }
+    outIdx.push(idx);
+  }
+
+  const doc = new Document();
+  const buf = doc.createBuffer();
+  const posAcc = doc.createAccessor('POSITION').setType('VEC3').setArray(new Float32Array(outPos)).setBuffer(buf);
+  const normAcc = doc.createAccessor('NORMAL').setType('VEC3').setArray(new Float32Array(outNorm)).setBuffer(buf);
+  const uvAcc = doc.createAccessor('TEXCOORD_0').setType('VEC2').setArray(new Float32Array(outUv)).setBuffer(buf);
+  const colAcc = doc.createAccessor('COLOR_0').setType('VEC3').setArray(new Float32Array(outCol)).setBuffer(buf);
+  const idxAcc = doc
+    .createAccessor('INDICES')
+    .setType('SCALAR')
+    .setArray(outPos.length / 3 <= 65535 ? new Uint16Array(outIdx) : new Uint32Array(outIdx))
+    .setBuffer(buf);
+
+  const matCfg =
+    styleKey === 'stone-golem'
+      ? { metallic: 0.18, roughness: 0.72 }
+      : styleKey === 'werewolf-creature'
+        ? { metallic: 0.10, roughness: 0.68 }
+        : { metallic: 0.22, roughness: 0.50 };
+
+  const mat = doc
+    .createMaterial(styleKey)
+    .setBaseColorFactor([1, 1, 1, 1])
+    .setMetallicFactor(matCfg.metallic)
+    .setRoughnessFactor(matCfg.roughness);
+
+  const prim = doc
+    .createPrimitive()
+    .setAttribute('POSITION', posAcc)
+    .setAttribute('NORMAL', normAcc)
+    .setAttribute('TEXCOORD_0', uvAcc)
+    .setAttribute('COLOR_0', colAcc)
+    .setIndices(idxAcc)
+    .setMaterial(mat);
+
+  const mesh = doc.createMesh(styleKey).addPrimitive(prim);
+  const node = doc.createNode(styleKey).setMesh(mesh);
+  doc.createScene('Scene').addChild(node);
+
+  const io = new NodeIO();
+  await io.write(dstTmpGlbPath, doc);
+}
+
 async function compressAnimalGlb(relSrc, cache) {
   const parts = relSrc.split('/');
   const folder = slugifyFolder(parts[0]);
   const filename = parts[1];
+  const isObj = /\.obj$/i.test(filename);
+  const outFilename = filename.replace(/\.obj$/i, '.glb');
   const srcPath = path.join(SHARED_ASSETS, 'animal_3D_raw', relSrc);
   const dstDir = path.join(PUBLIC_ASSETS, 'models/animals', folder);
-  const dstPath = path.join(dstDir, filename);
+  const dstPath = path.join(dstDir, outFilename);
   ensureDir(dstDir);
 
   if (!fs.existsSync(srcPath)) {
-    throw new Error(`Missing source animal GLB: ${srcPath}`);
+    throw new Error(`Missing source animal file: ${srcPath}`);
   }
   const srcStat = fs.statSync(srcPath);
   const cacheKey = relSrc;
@@ -408,7 +666,7 @@ async function compressAnimalGlb(relSrc, cache) {
   ) {
     const outStat = fs.statSync(dstPath);
     return {
-      file: `${folder}/${filename}`,
+      file: `${folder}/${outFilename}`,
       beforeBytes: srcStat.size,
       afterBytes: outStat.size,
       round: cached.round,
@@ -416,10 +674,12 @@ async function compressAnimalGlb(relSrc, cache) {
     };
   }
 
-  const tmpPath = `${dstPath}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 7)}.glb`;
-  const tmpAlt = `${dstPath}.alt-${process.pid}-${Math.random().toString(36).slice(2, 7)}.glb`;
+  const randTag = `${process.pid}-${Math.random().toString(36).slice(2, 7)}`;
+  const rawObjGlb = `${dstPath}.raw-${randTag}.glb`;
+  const tmpPath = `${dstPath}.tmp-${randTag}.glb`;
+  const tmpAlt = `${dstPath}.alt-${randTag}.glb`;
   const cleanup = () => {
-    for (const p of [tmpPath, tmpAlt]) {
+    for (const p of [rawObjGlb, tmpPath, tmpAlt]) {
       try { if (fs.existsSync(p)) fs.unlinkSync(p); } catch { /* ignore */ }
     }
   };
@@ -428,8 +688,15 @@ async function compressAnimalGlb(relSrc, cache) {
   let usedRound = 'r1';
 
   try {
+    let optInput = srcPath;
+    if (isObj) {
+      const styleKey = path.basename(filename, path.extname(filename)).toLowerCase();
+      await convertObjToGlb(srcPath, rawObjGlb, styleKey);
+      optInput = rawObjGlb;
+    }
+
     // Round 1: High quality, no simplify
-    await runGltfOptimize(srcPath, tmpPath, [
+    await runGltfOptimize(optInput, tmpPath, [
       '--compress', 'meshopt',
       '--texture-compress', 'webp',
       '--texture-size', '512',
@@ -441,7 +708,7 @@ async function compressAnimalGlb(relSrc, cache) {
     // Round 2: If > 300 KB, simplify 0.55 + tex 256
     if (bestBytes > TARGET_MAX_BYTES) {
       try {
-        await runGltfOptimize(srcPath, tmpAlt, [
+        await runGltfOptimize(optInput, tmpAlt, [
           '--compress', 'meshopt',
           '--texture-compress', 'webp',
           '--texture-size', '256',
@@ -457,7 +724,7 @@ async function compressAnimalGlb(relSrc, cache) {
         }
       } catch {
         // SkinnedMesh simplify fallback -> no simplify @ 256
-        await runGltfOptimize(srcPath, tmpAlt, [
+        await runGltfOptimize(optInput, tmpAlt, [
           '--compress', 'meshopt',
           '--texture-compress', 'webp',
           '--texture-size', '256',
@@ -475,7 +742,7 @@ async function compressAnimalGlb(relSrc, cache) {
     // Round 3: If still > 300 KB, simplify 0.30 + tex 256
     if (bestBytes > TARGET_MAX_BYTES) {
       try {
-        await runGltfOptimize(srcPath, tmpAlt, [
+        await runGltfOptimize(optInput, tmpAlt, [
           '--compress', 'meshopt',
           '--texture-compress', 'webp',
           '--texture-size', '256',
@@ -492,7 +759,7 @@ async function compressAnimalGlb(relSrc, cache) {
       } catch {
         // Keep safe no-simplify fallback at 256 or 128
         try {
-          await runGltfOptimize(srcPath, tmpAlt, [
+          await runGltfOptimize(optInput, tmpAlt, [
             '--compress', 'meshopt',
             '--texture-compress', 'webp',
             '--texture-size', '128',
@@ -510,10 +777,30 @@ async function compressAnimalGlb(relSrc, cache) {
       }
     }
 
+    // Round 4 (static OBJ fallback): simplify 0.20 if still > 300 KB
+    if (bestBytes > TARGET_MAX_BYTES && isObj) {
+      try {
+        await runGltfOptimize(optInput, tmpAlt, [
+          '--compress', 'meshopt',
+          '--simplify', 'true',
+          '--simplify-ratio', '0.20',
+          '--simplify-error', '0.015',
+        ]);
+        const sz4 = fs.statSync(tmpAlt).size;
+        if (sz4 < bestBytes) {
+          fs.renameSync(tmpAlt, tmpPath);
+          bestBytes = sz4;
+          usedRound = 'r4';
+        }
+      } catch {
+        // keep best tmpPath
+      }
+    }
+
     // Extra texture-size 128 pass if still above 300 KB (helps high-res textures on SkinnedMeshes)
     if (bestBytes > TARGET_MAX_BYTES && !usedRound.startsWith('fallback-128')) {
       try {
-        await runGltfOptimize(srcPath, tmpAlt, [
+        await runGltfOptimize(optInput, tmpAlt, [
           '--compress', 'meshopt',
           '--texture-compress', 'webp',
           '--texture-size', '128',
@@ -533,11 +820,11 @@ async function compressAnimalGlb(relSrc, cache) {
 
     if (fs.existsSync(dstPath)) fs.unlinkSync(dstPath);
     fs.renameSync(tmpPath, dstPath);
-    if (fs.existsSync(tmpAlt)) fs.unlinkSync(tmpAlt);
+    cleanup();
 
     cache[cacheKey] = { srcSize: srcStat.size, srcMtime: srcStat.mtimeMs, round: usedRound };
     return {
-      file: `${folder}/${filename}`,
+      file: `${folder}/${outFilename}`,
       beforeBytes: srcStat.size,
       afterBytes: bestBytes,
       round: usedRound,
@@ -699,6 +986,7 @@ function hasFfmpeg() {
 function copyOrTranscodeAudio(src, dstBaseNoExt, bitrate, ffmpegAvailable) {
   if (ffmpegAvailable && path.extname(src).toLowerCase() === '.wav') {
     const out = `${dstBaseNoExt}.mp3`;
+    if (fs.existsSync(out) && fs.statSync(out).size > 0) return out;
     ensureDir(path.dirname(out));
     const res = spawnSync(
       'ffmpeg',
@@ -710,6 +998,7 @@ function copyOrTranscodeAudio(src, dstBaseNoExt, bitrate, ffmpegAvailable) {
     }
   }
   const out = `${dstBaseNoExt}${path.extname(src).toLowerCase()}`;
+  if (fs.existsSync(out) && fs.statSync(out).size > 0) return out;
   ensureDir(path.dirname(out));
   fs.copyFileSync(src, out);
   return out;
@@ -805,6 +1094,10 @@ const PLAYABLE_PORTRAITS = [
   { id: 'apex_giganoto', cost: 7, relGlb: 'dinosaur/giganotosaurus.glb' },
   { id: 'apex_livyatan', cost: 7, relGlb: 'fish/livyatan.glb' },
   { id: 'apex_woolly_rhino', cost: 7, relGlb: 'jungle/woolly-rhinoceros.glb' },
+  // Thần Quái 9 Vàng (3 — Mở khóa trong trận, dùng chung tỷ lệ bậc 5)
+  { id: 'monster_stone_golem', cost: 9, relGlb: 'monster/stone-golem.glb' },
+  { id: 'monster_werewolf', cost: 9, relGlb: 'monster/werewolf-creature.glb' },
+  { id: 'monster_insectoid', cost: 9, relGlb: 'monster/insectoid-alien.glb' },
 ];
 
 /** High-contrast medium-dark jewel radial gradients [center, edge] so BOTH white & dark beasts pop sharply */
@@ -815,6 +1108,7 @@ const TIER_PORTRAIT_BG = {
   4: { center: [106, 62, 158], edge: [54, 28, 88] },   // royal amethyst
   5: { center: [164, 108, 30], edge: [84, 50, 14] },   // burnished gold
   7: { center: [184, 78, 142], edge: [72, 24, 96] },   // royal gold-violet prismatic
+  9: { center: [168, 28, 52], edge: [58, 12, 28] },    // crimson-starlight mythic
 };
 
 function transformPoint(m, x, y, z) {
@@ -949,7 +1243,12 @@ async function renderBeastPortraitWebp(glbPath, outPath, cost, io, sharpMod) {
       const d = Math.min(1, Math.hypot(dx, dy) / 1.18);
       const t = d * d;
       const off = (y * SIZE + x) * 4;
-      const goldBoost = cost === 7 ? Math.max(0, 1 - y / (SIZE * 0.55)) * 28 : 0;
+      const goldBoost =
+        cost === 7
+          ? Math.max(0, 1 - y / (SIZE * 0.55)) * 28
+          : cost === 9
+            ? Math.max(0, 1 - y / (SIZE * 0.48)) * 38
+            : 0;
       img[off] = Math.min(255, Math.round(tierGrad.center[0] * (1 - t) + tierGrad.edge[0] * t + goldBoost));
       img[off + 1] = Math.min(255, Math.round(tierGrad.center[1] * (1 - t) + tierGrad.edge[1] * t + goldBoost * 0.72));
       img[off + 2] = Math.min(255, Math.round(tierGrad.center[2] * (1 - t) + tierGrad.edge[2] * t));

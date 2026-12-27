@@ -89,6 +89,7 @@ export function MatchSummaryModal() {
               <div style={{ fontSize: 16, fontWeight: 900 }}>
                 {mvpDef.name} {'★'.repeat(sum.mvp.star)}
                 {mvpDef.cost === 7 && <span className="ebt-badge tier7" style={{ marginLeft: 6 }}>7G</span>}
+                {mvpDef.cost === 9 && <span className="ebt-badge tier9" style={{ marginLeft: 6 }}>9G Thần Quái</span>}
               </div>
               <div style={{ fontSize: 11.5, color: '#c2410c', fontWeight: 700 }}>
                 {sum.mvp.totalDamage.toLocaleString()} sát thương • {sum.mvp.kills} hạ gục

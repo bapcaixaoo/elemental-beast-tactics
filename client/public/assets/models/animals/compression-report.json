@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-27T14:11:28.424Z",
-  "fileCount": 105,
-  "totalBeforeMB": 212.36,
-  "totalAfterMB": 21.93,
-  "reductionPct": 89.7,
-  "under300KBCount": 105,
-  "avgAfterKB": 213.9,
+  "generatedAt": "2026-12-27T14:27:55.913Z",
+  "fileCount": 108,
+  "totalBeforeMB": 222.1,
+  "totalAfterMB": 22.37,
+  "reductionPct": 89.9,
+  "under300KBCount": 108,
+  "avgAfterKB": 212.1,
   "maxAfterKB": 299.6,
   "files": [
     {
@@ -636,6 +636,24 @@
       "file": "fish/livyatan.glb",
       "beforeKB": 1453.7,
       "afterKB": 184.2,
+      "round": "r1"
+    },
+    {
+      "file": "monster/stone-golem.glb",
+      "beforeKB": 3399.5,
+      "afterKB": 159.4,
+      "round": "r1"
+    },
+    {
+      "file": "monster/werewolf-creature.glb",
+      "beforeKB": 3222.1,
+      "afterKB": 137.9,
+      "round": "r1"
+    },
+    {
+      "file": "monster/insectoid-alien.glb",
+      "beforeKB": 3354.1,
+      "afterKB": 150.5,
       "round": "r1"
     }
   ]

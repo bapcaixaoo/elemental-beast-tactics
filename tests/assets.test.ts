@@ -29,10 +29,10 @@ describe('Asset Integrity, 30 Kenney Emotes, Compression & Render Free Complianc
     }
   });
 
-  it('has all 45/45 pre-baked high-contrast WebP portraits in client/public/assets/ui/portraits/', () => {
+  it('has all 48/48 pre-baked high-contrast WebP portraits in client/public/assets/ui/portraits/', () => {
     const dir = path.join(PUBLIC_ASSETS, 'ui/portraits');
     expect(fs.existsSync(dir)).toBe(true);
-    expect(BEAST_LIST.length).toBe(45);
+    expect(BEAST_LIST.length).toBe(48);
     for (const b of BEAST_LIST) {
       const fp = path.join(dir, `${b.id}.webp`);
       expect(fs.existsSync(fp), `Missing portrait ${b.id}.webp`).toBe(true);
@@ -48,14 +48,22 @@ describe('Asset Integrity, 30 Kenney Emotes, Compression & Render Free Complianc
     }
   });
 
-  it('all 105 animal GLBs exist, have valid glTF magic, and meet <= 300 KB compression target', () => {
+  it('all 108 animal GLBs (including 3 monster/*.glb) exist, have valid glTF magic, and meet <= 300 KB compression target', () => {
     const urls = new Set<string>();
     for (const b of BEAST_LIST) for (const m of b.models) urls.add(m);
     for (const s of Object.values(SUMMON_DEFS)) urls.add(s.model);
     for (const a of AVATAR_DEFS) urls.add(a.model);
     for (const p of Object.values(PVE_MONSTER_DEFS)) urls.add(p.model);
 
-    expect(urls.size).toBe(105);
+    expect(urls.size).toBe(108);
+
+    // Explicitly verify the 3 new 9G monster GLBs
+    for (const mf of ['stone-golem.glb', 'werewolf-creature.glb', 'insectoid-alien.glb']) {
+      const mPath = path.join(PUBLIC_ASSETS, 'models/animals/monster', mf);
+      expect(fs.existsSync(mPath), `Missing monster GLB: ${mf}`).toBe(true);
+      expect(hasGlbMagic(mPath), `Invalid glTF magic: ${mf}`).toBe(true);
+      expect(fs.statSync(mPath).size, `Monster GLB > 300 KB: ${mf}`).toBeLessThanOrEqual(300 * 1024);
+    }
 
     for (const url of urls) {
       const full = path.join(ROOT, 'client/public', url);

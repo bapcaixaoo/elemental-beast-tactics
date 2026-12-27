@@ -148,6 +148,31 @@ export interface MatchSummary {
   ];
 }
 
+export interface MonsterUnlockCheck {
+  label: string;
+  current: number;
+  target: number;
+  done: boolean;
+}
+
+export interface MonsterUnlockStatus {
+  id: string;
+  unlocked: boolean;
+  checks: MonsterUnlockCheck[];
+}
+
+export interface MonsterUnlocksSnapshot {
+  unlockedIds: string[];
+  maxWaveCleared: number;
+  teamTotalKills: number;
+  teamThreeStarsCreated: number;
+  teamCombinedItemsEquipped: number;
+  maxPlayerLevel: number;
+  activeTraitCount: number;
+  hasMaxTierTrait: boolean;
+  monsters: MonsterUnlockStatus[];
+}
+
 export interface RoomStateSnapshot {
   roomId: string;
   mode: GameMode;
@@ -169,6 +194,7 @@ export interface RoomStateSnapshot {
   players: [PlayerPublicState, PlayerPublicState];
   lastRoundSummary: RoundResultSummary | null;
   matchSummary: MatchSummary | null;
+  monsterUnlocks: MonsterUnlocksSnapshot;
   poolRemaining: number;
   mySide: Side;
 }
@@ -246,7 +272,8 @@ export type CombatEvent =
   | { type: 'unit_sold'; side: Side; x: number; z: number; gold: number }
   | { type: 'gold_gift'; fromSide: Side; toSide: Side; amount: number }
   | { type: 'hex_ping'; side: Side; col: number; row: number; x: number; z: number; label: string; kind: 'assist' | 'target' | 'position' }
-  | { type: 'apex_arrival'; side: Side; defId: string; name: string; star: 1 | 2 | 3; x: number; z: number; isTwoSlot: boolean }
+  | { type: 'apex_arrival'; side: Side; defId: string; name: string; star: 1 | 2 | 3; x: number; z: number; isTwoSlot: boolean; cost?: 7 | 9 }
+  | { type: 'monster_unlocked'; defId: string; name: string; subtitle: string; unlockedCount: number; totalMonsters: number }
   | { type: 'team_synergy_max'; traitId: OriginId | ElementId; label: string }
   | { type: 'round_end'; winnerSide: 0 | 1 | 'draw'; damageTaken: number; endReason?: CombatEndReason };
 

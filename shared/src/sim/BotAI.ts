@@ -68,7 +68,11 @@ export class BotAI {
     const scoreBeast = (defId: string): number => {
       const def = BEAST_DEFS[defId];
       if (!def) return 0;
-      let score = def.cost * 13 + (def.cost === 7 && isMaster ? 42 : 0) + (def.slotCost === 2 && isMaster ? 28 : 0);
+      let score =
+        def.cost * 13 +
+        (def.cost === 9 && isMaster ? 68 : 0) +
+        (def.cost === 7 && isMaster ? 42 : 0) +
+        (def.slotCost === 2 && isMaster ? 28 : 0);
       const ownedCopies = p.units.filter((u) => u.defId === defId).length;
       if (ownedCopies >= 2) score += isMaster ? 185 : 85;
       else if (ownedCopies === 1) score += isMaster ? 65 : 22;
@@ -137,6 +141,7 @@ export class BotAI {
       const def = BEAST_DEFS[u.defId];
       if (!def) return 0;
       let s = def.cost * 14 + u.star * (isMaster ? 52 : 22) + u.items.length * 10;
+      if (def.cost === 9) s += isMaster ? 45 : 18;
       if (def.slotCost === 2) s += isMaster ? 40 : 10;
       if (this.preferredTraits.has(def.origin)) s += isMaster ? 24 : 14;
       if (this.preferredTraits.has(def.element)) s += isMaster ? 24 : 14;

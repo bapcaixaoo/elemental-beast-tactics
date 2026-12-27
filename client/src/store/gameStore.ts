@@ -97,6 +97,7 @@ interface GameStore {
   hoveredTooltip: { text: string; color: string; x: number; y: number } | null;
   codexOpen: boolean;
   codexTab: CodexTab;
+  codexCostFilter: number;
   showDamageMeter: boolean;
   audioMuted: boolean;
   pingMode: boolean;
@@ -114,7 +115,7 @@ interface GameStore {
   setSelectedUnitUid: (uid: string | null) => void;
   setHoveredUnit: (info: HoveredUnitInfo | null) => void;
   setHoveredTooltip: (p: { text: string; color: string; x: number; y: number } | null) => void;
-  setCodexOpen: (open: boolean, tab?: CodexTab) => void;
+  setCodexOpen: (open: boolean, tab?: CodexTab, costFilter?: number) => void;
   setShowDamageMeter: (v: boolean) => void;
   setAudioMuted: (m: boolean) => void;
   setPingMode: (v: boolean) => void;
@@ -150,6 +151,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   hoveredTooltip: null,
   codexOpen: false,
   codexTab: 'beasts',
+  codexCostFilter: 0,
   showDamageMeter: true,
   audioMuted: readBool('ebt_muted', false),
   pingMode: false,
@@ -242,7 +244,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
   setSelectedUnitUid: (selectedUnitUid) => set({ selectedUnitUid }),
   setHoveredUnit: (hoveredUnit) => set({ hoveredUnit }),
   setHoveredTooltip: (hoveredTooltip) => set({ hoveredTooltip }),
-  setCodexOpen: (codexOpen, tab) => set((s) => ({ codexOpen, codexTab: tab ?? s.codexTab })),
+  setCodexOpen: (codexOpen, tab, costFilter) =>
+    set((s) => ({
+      codexOpen,
+      codexTab: tab ?? s.codexTab,
+      codexCostFilter: costFilter !== undefined ? costFilter : codexOpen ? s.codexCostFilter : 0,
+    })),
   setShowDamageMeter: (showDamageMeter) => set({ showDamageMeter }),
   setAudioMuted: (audioMuted) => {
     try { localStorage.setItem('ebt_muted', audioMuted ? '1' : '0'); } catch { /* ignore */ }
@@ -282,6 +289,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       selectedUnitUid: null,
       hoveredUnit: null,
       hoveredTooltip: null,
+      codexCostFilter: 0,
       pingMode: false,
       ...(clearRoom
         ? {

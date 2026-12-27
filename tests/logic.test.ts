@@ -4,6 +4,8 @@ import {
   ALL_ELEMENTS,
   ALL_ORIGINS,
   AUGMENT_DEFS,
+  BEASTS_BY_COST,
+  BEASTS_BY_ROLL_TIER,
   BEAST_DEFS,
   BEAST_LIST,
   BENCH_SIZE,
@@ -17,12 +19,14 @@ import {
   HEX_ROWS,
   ITEM_DEFS,
   MAX_LEVEL,
+  MYTHIC_MONSTER_IDS,
   OVERTIME_START_SEC,
   POOL_COUNTS,
   PREP_DURATION_SEC,
   PREP_YAW_ALLY,
   PREP_YAW_ENEMY,
   ROUND_RESULT_SEC,
+  SELL_VALUES,
   SHARED_POOL_SIZES,
   SHOP_ODDS,
   SHOP_TIERS,
@@ -32,6 +36,7 @@ import {
   GameSession,
   SeededRng,
   axialToOffset,
+  calcBeastPowerPerSlot,
   calcCoopLossDamage,
   calcWaveTotalSlots,
   combineItems,
@@ -219,18 +224,29 @@ describe('Strict 1-Unit-Per-Hex & Anti-Back-to-Back Facing on 10x10', () => {
   });
 });
 
-describe('Max Level 12, 3x 7-Gold Beasts & Sole 2-Slot Rule', () => {
-  it('enforces MAX_LEVEL = 12, valid 6-tier SHOP_ODDS summing to 100 for Lv 1..12, and 12 slots at Lv 12', () => {
+describe('Max Level 12, Unified 5-Tier SHOP_ODDS, 7G & 9G Mythic Monsters, Sole 2-Slot Rule', () => {
+  it('enforces MAX_LEVEL = 12, exact 5-column SHOP_ODDS (rollTier 1..5) summing to 100 for Lv 1..12, and 12 slots at Lv 12', () => {
     expect(MAX_LEVEL).toBe(12);
-    expect(SHOP_TIERS).toEqual([1, 2, 3, 4, 5, 7]);
+    expect(SHOP_TIERS).toEqual([1, 2, 3, 4, 5]);
+    const expectedOdds: Record<number, [number, number, number, number, number]> = {
+      1:  [100,  0,  0,  0,  0],
+      2:  [100,  0,  0,  0,  0],
+      3:  [ 75, 25,  0,  0,  0],
+      4:  [ 55, 30, 15,  0,  0],
+      5:  [ 42, 33, 20,  5,  0],
+      6:  [ 28, 32, 27, 11,  2],
+      7:  [ 19, 26, 29, 19,  7],
+      8:  [ 14, 20, 26, 24, 16],
+      9:  [ 10, 15, 22, 25, 28],
+      10: [  6, 11, 16, 22, 45],
+      11: [  4,  7, 12, 19, 58],
+      12: [  2,  5,  9, 15, 69],
+    };
     for (let lv = 1; lv <= 12; lv++) {
-      expect(SHOP_ODDS[lv], `Missing SHOP_ODDS for Lv ${lv}`).toBeDefined();
-      expect(SHOP_ODDS[lv].length).toBe(6);
+      expect(SHOP_ODDS[lv], `Missing SHOP_ODDS for Lv ${lv}`).toEqual(expectedOdds[lv]);
+      expect(SHOP_ODDS[lv].length).toBe(5);
       expect(SHOP_ODDS[lv].reduce((s, v) => s + v, 0)).toBe(100);
     }
-    expect(SHOP_ODDS[7][5]).toBe(0);
-    expect(SHOP_ODDS[8][5]).toBeGreaterThan(0);
-    expect(SHOP_ODDS[12][5]).toBeGreaterThan(SHOP_ODDS[10][5]);
 
     const s = new GameSession('LV12TEST', 'coop', 1212);
     s.startMatch('mod_balanced');
@@ -247,48 +263,100 @@ describe('Max Level 12, 3x 7-Gold Beasts & Sole 2-Slot Rule', () => {
     expect(s.players[0].gold).toBe(goldAtMax);
   });
 
-  it('has EXACTLY 3 7G beasts, EXACTLY ONE slotCost === 2 beast (in 7G: apex_giganoto), and 44 slotCost === 1 beasts', () => {
-    expect(BEAST_LIST.length).toBe(45);
+  it('maps 5G/7G/9G to rollTier === 5, preserves exact 3x 9G (1-slot), exact 1x 2-slot (7G), exact buy/sell costs, and powerPerSlot 9G > 7G > 5G', () => {
+    expect(BEAST_LIST.length).toBe(48);
+
+    // Every 1G..4G has rollTier === cost; every 5G, 7G, 9G has rollTier === 5
+    for (const b of BEAST_LIST) {
+      if (b.cost <= 4) expect(b.rollTier).toBe(b.cost);
+      else expect(b.rollTier).toBe(5);
+    }
+    expect(BEASTS_BY_ROLL_TIER[5].length).toBe(
+      BEASTS_BY_COST[5].length + BEASTS_BY_COST[7].length + BEASTS_BY_COST[9].length
+    );
+
     const sevenGold = BEAST_LIST.filter((b) => b.cost === 7);
     expect(sevenGold.length).toBe(3);
 
+    const nineGold = BEAST_LIST.filter((b) => b.cost === 9);
+    expect(nineGold.length).toBe(3);
+    expect(nineGold.map((b) => b.id).sort()).toEqual([...MYTHIC_MONSTER_IDS].sort());
+    expect(nineGold.every((b) => b.slotCost === 1)).toBe(true);
+    expect(nineGold.every((b) => b.models[0].startsWith('/assets/models/animals/monster/'))).toBe(true);
+    expect(nineGold.map((b) => b.models[0].split('/').pop()).sort()).toEqual([
+      'insectoid-alien.glb',
+      'stone-golem.glb',
+      'werewolf-creature.glb',
+    ]);
+
+    // Exactly 1 beast in the ENTIRE game has slotCost === 2 (apex_giganoto in 7G), 47 have slotCost === 1
     const giants = BEAST_LIST.filter((b) => b.slotCost === 2);
     expect(giants.length).toBe(1);
     expect(giants[0].id).toBe('apex_giganoto');
     expect(giants[0].cost).toBe(7);
-
-    // The other 2 7G beasts and ALL 1G-5G beasts have slotCost === 1
     expect(sevenGold.filter((b) => b.slotCost === 1).length).toBe(2);
-    expect(BEAST_LIST.filter((b) => b.cost <= 5).every((b) => b.slotCost === 1)).toBe(true);
-    expect(BEAST_LIST.filter((b) => b.slotCost === 1).length).toBe(44);
+    expect(BEAST_LIST.filter((b) => b.slotCost === 1).length).toBe(47);
     expect(BEAST_DEFS['dino_trex'].slotCost).toBe(1);
 
-    const s = new GameSession('SLOT07', 'solo', 202);
+    // Power-per-slot ladder: avgPowerPerSlot(9G) > avgPowerPerSlot(7G, 1-slot) > avgPowerPerSlot(5G)
+    const avg = (list: typeof BEAST_LIST) =>
+      list.reduce((sum, b) => sum + calcBeastPowerPerSlot(b), 0) / list.length;
+    const p5 = avg(BEASTS_BY_COST[5]);
+    const p7OneSlot = avg(BEASTS_BY_COST[7].filter((b) => b.slotCost === 1));
+    const p9 = avg(BEASTS_BY_COST[9]);
+    console.log(`[POWER/SLOT] 5G=${p5.toFixed(1)} < 7G(1S)=${p7OneSlot.toFixed(1)} < 9G=${p9.toFixed(1)}`);
+    expect(p7OneSlot).toBeGreaterThan(p5 * 1.35);
+    expect(p9).toBeGreaterThan(p7OneSlot * 1.25);
+
+    // Verify exact gold deduction on buy & exact refund on sell for 5G / 7G / 9G
+    const s = new GameSession('COST579', 'solo', 202);
     s.startMatch('mod_balanced');
     s.enterPrepPhase();
     s.players[0].units = [];
     s.players[0].level = 3;
 
+    for (const [id, expectedCost] of [
+      ['dino_trex', 5],
+      ['apex_livyatan', 7],
+      ['monster_stone_golem', 9],
+    ] as const) {
+      s.players[0].gold = expectedCost - 1;
+      s.players[0].shop[0] = { defId: id, bought: false };
+      expect(s.buyShopSlot(0, 0).ok).toBe(false);
+
+      s.players[0].gold = expectedCost + 10;
+      expect(s.buyShopSlot(0, 0).ok).toBe(true);
+      expect(s.players[0].gold).toBe(10);
+
+      const bought = s.players[0].units.find((u) => u.defId === id)!;
+      const sellRes = s.sellUnit(0, bought.uid);
+      expect(sellRes.ok).toBe(true);
+      expect(sellRes.goldGained).toBe(SELL_VALUES[expectedCost][1]);
+      expect(s.players[0].gold).toBe(10 + expectedCost);
+    }
+
+    // Verify 2-slot enforcement still holds
     const g1 = s.grantUnitToBench(0, 'apex_giganoto')!;
     const g2 = s.grantUnitToBench(0, 'apex_giganoto')!;
     expect(s.moveUnit(0, g1.uid, 'board', 2, 6).ok).toBe(true);
     expect(s.getUsedBoardSlots(0)).toBe(2);
     expect(s.moveUnit(0, g2.uid, 'board', 3, 6).ok).toBe(false);
 
-    const u1 = s.grantUnitToBench(0, 'dino_trex')!;
+    const u1 = s.grantUnitToBench(0, 'monster_stone_golem')!;
     expect(s.moveUnit(0, u1.uid, 'board', 3, 6).ok).toBe(true);
     expect(s.getUsedBoardSlots(0)).toBe(3);
   });
 });
 
-describe('Shared Pool (12/10/9), Joint 3★ Roll Exclusion & Joint Co-op Traits', () => {
-  it('enforces exact shared pool sizes (1G-4G: 12, 5G: 10, 7G: 9) and joint 3★ roll exclusion for BOTH P1 & P2', () => {
+describe('Shared Pool (12/10/9/9), 9G Unlock Conditions, Joint 3★ Roll Exclusion & Joint Co-op Traits', () => {
+  it('enforces exact shared pool sizes (1G-4G: 12, 5G: 10, 7G: 9, 9G: 9) and joint 3★ roll exclusion for BOTH P1 & P2', () => {
     expect(SHARED_POOL_SIZES[1]).toBe(12);
     expect(SHARED_POOL_SIZES[2]).toBe(12);
     expect(SHARED_POOL_SIZES[3]).toBe(12);
     expect(SHARED_POOL_SIZES[4]).toBe(12);
     expect(SHARED_POOL_SIZES[5]).toBe(10);
     expect(SHARED_POOL_SIZES[7]).toBe(9);
+    expect(SHARED_POOL_SIZES[9]).toBe(9);
     expect(POOL_COUNTS).toEqual(SHARED_POOL_SIZES);
 
     const s = new GameSession('JOINT3', 'coop', 909);
@@ -307,32 +375,40 @@ describe('Shared Pool (12/10/9), Joint 3★ Roll Exclusion & Joint Co-op Traits'
     ];
     const banned = new Set(['dino_raptor', 'ocean_turtle', 'apex_giganoto']);
 
-    // 500 rolls for BOTH P1 and P2: ZERO appearances for EITHER player!
+    // 500 rolls for BOTH P1 and P2: ZERO appearances for EITHER player, and ZERO locked 9G appearances!
     for (let i = 0; i < 500; i++) {
       expect(s.rollShop(0)).toBe(true);
       for (const slot of s.players[0].shop) {
-        if (slot.defId) {
-          expect(banned.has(slot.defId), `P1 saw banned 3★ ${slot.defId} on roll ${i}`).toBe(false);
-        }
+        expect(slot.defId).not.toBeNull();
+        expect(banned.has(slot.defId!), `P1 saw banned 3★ ${slot.defId} on roll ${i}`).toBe(false);
+        expect(BEAST_DEFS[slot.defId!].cost, `P1 saw locked 9G ${slot.defId} on roll ${i}`).not.toBe(9);
       }
       expect(s.rollShop(1)).toBe(true);
       for (const slot of s.players[1].shop) {
-        if (slot.defId) {
-          expect(banned.has(slot.defId), `P2 saw banned 3★ ${slot.defId} on roll ${i}`).toBe(false);
-        }
+        expect(slot.defId).not.toBeNull();
+        expect(banned.has(slot.defId!), `P2 saw banned 3★ ${slot.defId} on roll ${i}`).toBe(false);
+        expect(BEAST_DEFS[slot.defId!].cost, `P2 saw locked 9G ${slot.defId} on roll ${i}`).not.toBe(9);
       }
     }
 
-    // If ALL 3 7G beasts are 3★ across the team, shop cleanly falls back to other tiers without empty slots!
-    s.players[1].units = [
-      { uid: 'mx_liv', defId: 'apex_livyatan', star: 3, location: 'bench', col: 5, row: 6, benchIndex: 0, items: [] },
-      { uid: 'mx_rhino', defId: 'apex_woolly_rhino', star: 3, location: 'bench', col: 5, row: 6, benchIndex: 1, items: [] },
-    ];
-    for (let i = 0; i < 50; i++) {
+    // If ALL rollTier === 5 beasts (all 5G + all 7G, with 9G locked) are 3★, shop cleanly falls back to 4->3->2->1 without empty slots!
+    s.players[1].units = BEASTS_BY_ROLL_TIER[5]
+      .filter((b) => b.cost !== 9)
+      .map((b, idx) => ({
+        uid: `mx_t5_${idx}`,
+        defId: b.id,
+        star: 3 as const,
+        location: 'bench' as const,
+        col: 5,
+        row: 6,
+        benchIndex: idx % 12,
+        items: [],
+      }));
+    for (let i = 0; i < 60; i++) {
       expect(s.rollShop(0)).toBe(true);
       for (const sl of s.players[0].shop) {
         expect(sl.defId).not.toBeNull();
-        expect(BEAST_DEFS[sl.defId!].cost).not.toBe(7);
+        expect(BEAST_DEFS[sl.defId!].rollTier).not.toBe(5);
       }
     }
 
@@ -342,6 +418,183 @@ describe('Shared Pool (12/10/9), Joint 3★ Roll Exclusion & Joint Co-op Traits'
     const elapsedMs = performance.now() - t0;
     console.log(`[PERF ROLL] 1,000 rollShop() calls in ${elapsedMs.toFixed(2)} ms`);
     expect(elapsedMs).toBeLessThan(20);
+  });
+
+  it('locks 9G monsters until Co-op/Solo conditions are met, unlocks individually once with 9:10 tier-5 odds, and blocks 3★ jointly', () => {
+    // 1. Locked baseline at Lv.12: 500 rolls -> 0 appearances of all 3 9G monsters
+    const sCoop = new GameSession('M9COOP', 'coop', 9901);
+    sCoop.startMatch('mod_balanced');
+    sCoop.enterPrepPhase();
+    sCoop.players[0].level = 12;
+    sCoop.players[1].level = 12;
+    sCoop.players[0].gold = 999999;
+    sCoop.players[1].gold = 999999;
+    for (const mid of MYTHIC_MONSTER_IDS) {
+      expect(sCoop.unlockedMonsterIds.has(mid)).toBe(false);
+      expect(sCoop.getPoolRemaining(mid)).toBe(0);
+    }
+    for (let i = 0; i < 500; i++) {
+      expect(sCoop.rollShop(0)).toBe(true);
+      for (const sl of sCoop.players[0].shop) {
+        expect(sl.defId).not.toBeNull();
+        expect(BEAST_DEFS[sl.defId!].cost).not.toBe(9);
+      }
+    }
+
+    // 2. Co-op Golem unlock: maxWaveCleared >= 10 AND >= 6 combined items equipped (board or bench)
+    sCoop.maxWaveCleared = 10;
+    sCoop.players[0].units = [
+      { uid: 'u1', defId: 'dino_raptor', star: 1, location: 'board', col: 1, row: 6, benchIndex: -1, items: ['item_frostfire_blades', 'item_storm_rageblade', 'item_sunfire_aegis'] },
+    ];
+    sCoop.players[1].units = [
+      { uid: 'u2', defId: 'ocean_turtle', star: 1, location: 'bench', col: 5, row: 6, benchIndex: 0, items: ['item_elderwood_heart', 'item_soulbane_orb'] },
+    ];
+    sCoop.drainEvents();
+    // 5 items < 6 -> still locked!
+    expect(sCoop.checkMonsterUnlocks()).toEqual([]);
+    expect(sCoop.unlockedMonsterIds.size).toBe(0);
+
+    // Equip 6th combined item -> Golem unlocks ONCE!
+    sCoop.players[1].items = ['item_yinyang_crown'];
+    expect(sCoop.equipItem(1, 0, 'u2').ok).toBe(true);
+    const unlockEvs = sCoop.drainEvents().filter((e) => e.type === 'monster_unlocked');
+    expect(unlockEvs.length).toBe(1);
+    expect(unlockEvs[0].type === 'monster_unlocked' && unlockEvs[0].defId).toBe('monster_stone_golem');
+    expect(sCoop.unlockedMonsterIds.has('monster_stone_golem')).toBe(true);
+    expect(sCoop.unlockedMonsterIds.has('monster_werewolf')).toBe(false);
+    expect(sCoop.unlockedMonsterIds.has('monster_insectoid')).toBe(false);
+    expect(sCoop.getPoolRemaining('monster_stone_golem')).toBe(9);
+
+    // Re-checking never emits duplicate unlock event
+    expect(sCoop.checkMonsterUnlocks()).toEqual([]);
+    expect(sCoop.drainEvents().filter((e) => e.type === 'monster_unlocked').length).toBe(0);
+
+    // Empirical roll distribution at Lv.12 (3,000 rolls = 15,000 slots):
+    // Golem appears at ~9:10 ratio vs a 5G beast, while Werewolf & Insectoid stay at 0!
+    let golemHits = 0;
+    let fiveGoldHits = 0;
+    let wolfHits = 0;
+    let insectHits = 0;
+    for (let i = 0; i < 3000; i++) {
+      sCoop.rollShop(0);
+      for (const sl of sCoop.players[0].shop) {
+        if (sl.defId === 'monster_stone_golem') golemHits++;
+        else if (sl.defId === 'monster_werewolf') wolfHits++;
+        else if (sl.defId === 'monster_insectoid') insectHits++;
+        else if (sl.defId && BEAST_DEFS[sl.defId].cost === 5) fiveGoldHits++;
+      }
+    }
+    const avgPer5G = fiveGoldHits / BEASTS_BY_COST[5].length;
+    const ratio = golemHits / Math.max(1, avgPer5G);
+    console.log(`[9G ODDS] golemHits=${golemHits}, avg5GHits=${avgPer5G.toFixed(1)}, ratio=${ratio.toFixed(2)} (expected ~0.90)`);
+    expect(golemHits).toBeGreaterThan(400);
+    expect(ratio).toBeGreaterThan(0.72);
+    expect(ratio).toBeLessThan(1.12);
+    expect(wolfHits).toBe(0);
+    expect(insectHits).toBe(0);
+
+    // Joint 3★ ban for 9G: P1 gets 3★ Golem -> 500 rolls for BOTH P1 & P2 -> 0 appearances!
+    sCoop.players[0].units.push({
+      uid: 'golem_3s',
+      defId: 'monster_stone_golem',
+      star: 3,
+      location: 'board',
+      col: 2,
+      row: 6,
+      benchIndex: -1,
+      items: [],
+    });
+    for (let i = 0; i < 500; i++) {
+      sCoop.rollShop(0);
+      sCoop.rollShop(1);
+      for (const sl of [...sCoop.players[0].shop, ...sCoop.players[1].shop]) {
+        expect(sl.defId).not.toBe('monster_stone_golem');
+      }
+    }
+
+    // 3. Co-op Werewolf unlock: >= 3 three-stars AND >= 80 kills
+    sCoop.teamThreeStarsCreated = 3;
+    sCoop.teamTotalKills = 79;
+    expect(sCoop.checkMonsterUnlocks()).toEqual([]);
+    sCoop.teamTotalKills = 80;
+    expect(sCoop.checkMonsterUnlocks()).toEqual(['monster_werewolf']);
+    expect(sCoop.drainEvents().filter((e) => e.type === 'monster_unlocked' && e.defId === 'monster_werewolf').length).toBe(1);
+    expect(sCoop.getPoolRemaining('monster_werewolf')).toBe(9);
+    expect(sCoop.unlockedMonsterIds.has('monster_insectoid')).toBe(false);
+
+    // 4. Co-op Insectoid unlock: maxWaveCleared >= 15 AND maxPlayerLevel >= 10 AND (>= 5 active traits OR >= 1 max-tier trait)
+    sCoop.maxWaveCleared = 15;
+    sCoop.players[0].units = [
+      { uid: 'd1', defId: 'dino_raptor', star: 1, location: 'board', col: 0, row: 6, benchIndex: -1, items: [] },
+      { uid: 'd2', defId: 'dino_dilo', star: 1, location: 'board', col: 1, row: 6, benchIndex: -1, items: [] },
+      { uid: 'd3', defId: 'dino_trike', star: 1, location: 'board', col: 2, row: 6, benchIndex: -1, items: [] },
+    ];
+    sCoop.players[1].units = [
+      { uid: 'd4', defId: 'dino_ptera', star: 1, location: 'board', col: 5, row: 6, benchIndex: -1, items: [] },
+      { uid: 'd5', defId: 'dino_spino', star: 1, location: 'board', col: 6, row: 6, benchIndex: -1, items: [] },
+      { uid: 'd6', defId: 'dino_trex', star: 1, location: 'board', col: 7, row: 6, benchIndex: -1, items: [] },
+    ];
+    expect(sCoop.checkMonsterUnlocks()).toEqual(['monster_insectoid']);
+    expect(sCoop.drainEvents().filter((e) => e.type === 'monster_unlocked' && e.defId === 'monster_insectoid').length).toBe(1);
+    expect(sCoop.getPoolRemaining('monster_insectoid')).toBe(9);
+
+    // 5. Solo thresholds: Golem (4 items), Werewolf (2x 3★ + 45 kills), Insectoid (Lv15 + Lv10 + 4 traits)
+    const sSolo = new GameSession('M9SOLO', 'solo', 9902);
+    sSolo.startMatch('mod_balanced');
+    sSolo.enterPrepPhase();
+    sSolo.maxWaveCleared = 10;
+    sSolo.players[0].units = [
+      { uid: 'su1', defId: 'dino_raptor', star: 1, location: 'board', col: 1, row: 6, benchIndex: -1, items: ['item_frostfire_blades', 'item_storm_rageblade', 'item_sunfire_aegis'] },
+    ];
+    expect(sSolo.checkMonsterUnlocks()).toEqual([]); // 3 items < 4
+    sSolo.players[0].units.push({
+      uid: 'su2', defId: 'ocean_turtle', star: 1, location: 'bench', col: 0, row: 6, benchIndex: 0, items: ['item_yinyang_crown'],
+    });
+    expect(sSolo.checkMonsterUnlocks()).toEqual(['monster_stone_golem']);
+
+    sSolo.teamThreeStarsCreated = 2;
+    sSolo.teamTotalKills = 45;
+    expect(sSolo.checkMonsterUnlocks()).toEqual(['monster_werewolf']);
+
+    sSolo.maxWaveCleared = 15;
+    sSolo.players[0].level = 10;
+    // 4 active traits on board: dino(2), ocean(2), poison(2), holy(2)
+    sSolo.players[0].units = [
+      { uid: 'st1', defId: 'dino_dilo', star: 1, location: 'board', col: 0, row: 6, benchIndex: -1, items: [] }, // dino + poison
+      { uid: 'st2', defId: 'dino_ptera', star: 1, location: 'board', col: 1, row: 6, benchIndex: -1, items: [] }, // dino + holy
+      { uid: 'st3', defId: 'ocean_stonefish', star: 1, location: 'board', col: 2, row: 6, benchIndex: -1, items: [] }, // ocean + poison
+      { uid: 'st4', defId: 'ocean_turtle', star: 1, location: 'board', col: 3, row: 6, benchIndex: -1, items: [] }, // ocean + holy
+    ];
+    expect(sSolo.checkMonsterUnlocks()).toEqual(['monster_insectoid']);
+
+    // 6. Combat skill smoke test for all 3 9G monsters preserving 1-unit-per-hex
+    const sim9 = new CombatSimulator(
+      [{
+        side: 0,
+        units: [
+          { uid: 'm9_golem', defId: 'monster_stone_golem', star: 3, location: 'board', col: 3, row: 5, benchIndex: -1, items: [] },
+          { uid: 'm9_wolf', defId: 'monster_werewolf', star: 3, location: 'board', col: 4, row: 5, benchIndex: -1, items: [] },
+          { uid: 'm9_insect', defId: 'monster_insectoid', star: 3, location: 'board', col: 5, row: 8, benchIndex: -1, items: [] },
+        ],
+        augments: [],
+        emblemTrait: null,
+        pactBonusRounds: 0,
+      }],
+      generateEnemyWave(18, 2, new SeededRng(9191)),
+      { seed: 9192 }
+    );
+    const castIds = new Set<string>();
+    let guard = 0;
+    while (!sim9.finished && guard++ < 500) {
+      sim9.step(0.1);
+      expect(sim9.verifySingleUnitPerHex()).toBe(true);
+      for (const ev of sim9.getSnapshot().events) {
+        if (ev.type === 'cast_skill' && ev.defId.startsWith('monster_')) castIds.add(ev.defId);
+      }
+    }
+    expect(castIds.size).toBe(3);
+    expect(sim9.result?.winnerSide).toBe(0);
+    sim9.dispose();
   });
 
   it('computes Joint Co-op Traits (2 P1 Dinos + 2 P2 Dinos => Tier 2 / 4 Dinos) and buffs BOTH P1 and P2 units', () => {
