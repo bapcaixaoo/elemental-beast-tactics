@@ -1,4 +1,4 @@
-import { AUGMENT_DEFS, BEAST_DEFS } from '@ebt/shared';
+import { AUGMENT_DEFS, BEAST_DEFS, DAMAGE_TYPE_META } from '@ebt/shared';
 import { useGameStore } from '../store/gameStore';
 import { NetClient } from '../net/NetClient';
 import { AudioManager } from '../audio/AudioManager';
@@ -72,10 +72,30 @@ export function RightRail() {
           <div style={{ marginTop: 4 }}>
             {damageMeter.slice(0, 6).map((d) => {
               const total = d.physical + d.magic + d.trueDmg;
-              const bName = BEAST_DEFS[d.defId]?.name ?? d.defId;
+              const bDef = BEAST_DEFS[d.defId];
+              const bName = bDef?.name ?? d.defId;
+              const dmgMeta = bDef ? DAMAGE_TYPE_META[bDef.damageType] : null;
               const barColor = d.team === 1 ? '#e11d48' : d.ownerSide === 1 ? '#d97706' : '#0284c7';
+              const meterTip =
+                `${bName}${dmgMeta ? ` [${dmgMeta.short}]` : ''}\n` +
+                `Tổng ST: ${total.toLocaleString()}\n` +
+                `• STVL (Vật Lý): ${d.physical.toLocaleString()}\n` +
+                `• STPT (Phép Thuật): ${d.magic.toLocaleString()}` +
+                (d.trueDmg > 0 ? `\n• ST Chuẩn: ${d.trueDmg.toLocaleString()}` : '');
               return (
-                <div key={d.uid} className="ebt-meter-row">
+                <div
+                  key={d.uid}
+                  className="ebt-meter-row"
+                  onMouseEnter={(e) =>
+                    setHoveredTooltip({
+                      text: meterTip,
+                      color: dmgMeta?.color ?? barColor,
+                      x: Math.max(12, e.clientX - 240),
+                      y: e.clientY - 24,
+                    })
+                  }
+                  onMouseLeave={() => setHoveredTooltip(null)}
+                >
                   <div className="ebt-meter-labels">
                     <span className="name" style={{ color: barColor }}>
                       {bName}

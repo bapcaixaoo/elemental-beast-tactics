@@ -5,13 +5,16 @@ import {
   ALL_ORIGINS,
   ALL_TRAITS,
   AUGMENT_DEFS,
+  BEASTS_BY_DAMAGE_TYPE,
   BEAST_LIST,
+  DAMAGE_TYPE_META,
   ELEMENTAL_HEX_DEFS,
   ITEM_DEFS,
   SHOP_ODDS,
   SIGIL_IDS,
   TIER_COLORS,
   combineSigils,
+  type DamageType,
   type ElementId,
   type OriginId,
 } from '@ebt/shared';
@@ -30,6 +33,7 @@ export function CodexModal() {
   const [costFilter, setCostFilter] = useState<number>(0);
   const [originFilter, setOriginFilter] = useState<OriginId | 'all'>('all');
   const [elemFilter, setElemFilter] = useState<ElementId | 'all'>('all');
+  const [dmgFilter, setDmgFilter] = useState<DamageType | 'all'>('all');
   const [slotFilter, setSlotFilter] = useState<0 | 1 | 2>(0);
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string>(BEAST_LIST[0].id);
@@ -46,6 +50,7 @@ export function CodexModal() {
     if (costFilter > 0 && b.cost !== costFilter) return false;
     if (originFilter !== 'all' && b.origin !== originFilter) return false;
     if (elemFilter !== 'all' && b.element !== elemFilter) return false;
+    if (dmgFilter !== 'all' && b.damageType !== dmgFilter) return false;
     if (slotFilter > 0 && b.slotCost !== slotFilter) return false;
     if (search.trim() && !b.name.toLowerCase().includes(search.trim().toLowerCase())) return false;
     return true;
@@ -106,6 +111,11 @@ export function CodexModal() {
                   <option value="all">Tất cả Hệ</option>
                   {ALL_ELEMENTS.map((el) => <option key={el} value={el}>{ALL_TRAITS[el].name}</option>)}
                 </select>
+                <select value={dmgFilter} onChange={(e) => setDmgFilter(e.target.value as DamageType | 'all')} className="ebt-input">
+                  <option value="all">Tất cả ST (STVL &amp; STPT)</option>
+                  <option value="physical">STVL — Vật Lý ({BEASTS_BY_DAMAGE_TYPE.physical.length} thú)</option>
+                  <option value="magic">STPT — Phép Thuật ({BEASTS_BY_DAMAGE_TYPE.magic.length} thú)</option>
+                </select>
                 <select value={slotFilter} onChange={(e) => setSlotFilter(Number(e.target.value) as 0 | 1 | 2)} className="ebt-input">
                   <option value={0}>1 & 2 Slot</option>
                   <option value={1}>1 Slot (47 thú)</option>
@@ -135,6 +145,9 @@ export function CodexModal() {
                       >
                         <div style={{ position: 'relative', width: 58, height: 58, borderRadius: 8, overflow: 'hidden', border: `1px solid ${TIER_COLORS[b.cost]}99`, background: '#1e293b', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                           {p ? <img src={p} alt={b.name} decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <TraitIcon id={b.origin} size={28} />}
+                          <span className={`ebt-dmg-tag ${b.damageType}`} style={{ position: 'absolute', top: 1, left: 1, fontSize: 7.5, padding: '0 3px' }}>
+                            {DAMAGE_TYPE_META[b.damageType].short}
+                          </span>
                           {b.slotCost === 2 && (
                             <span style={{ position: 'absolute', bottom: 1, right: 1, fontSize: 8.5, fontWeight: 900, background: '#f59e0b', color: '#0b1120', padding: '0 3px', borderRadius: 3 }}>2S</span>
                           )}
@@ -165,6 +178,7 @@ export function CodexModal() {
                     <div>
                       <div style={{ fontSize: 15, fontWeight: 900, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
                         <span>{selected.name}</span>
+                        <span className={`ebt-dmg-tag ${selected.damageType}`}>{DAMAGE_TYPE_META[selected.damageType].short}</span>
                         {selected.isMythicMonster && <span className="ebt-badge tier9">Thần Quái</span>}
                       </div>
                       <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 2, fontSize: 11, color: '#334155' }}>
@@ -182,6 +196,13 @@ export function CodexModal() {
                     </div>
                   </div>
 
+                  <div style={{ padding: '5px 8px', borderRadius: 6, marginBottom: 8, background: DAMAGE_TYPE_META[selected.damageType].bg, border: `1px solid ${DAMAGE_TYPE_META[selected.damageType].color}`, fontSize: 10.5, color: '#0f172a' }}>
+                    <b style={{ color: DAMAGE_TYPE_META[selected.damageType].color }}>
+                      {DAMAGE_TYPE_META[selected.damageType].short} — {DAMAGE_TYPE_META[selected.damageType].full}:
+                    </b>{' '}
+                    {DAMAGE_TYPE_META[selected.damageType].buildHint}
+                  </div>
+
                   <table className="ebt-table" style={{ marginBottom: 8 }}>
                     <thead>
                       <tr>
@@ -193,7 +214,7 @@ export function CodexModal() {
                     </thead>
                     <tbody>
                       <tr><td>HP</td><td>{selected.hp[0]}</td><td>{selected.hp[1]}</td><td style={{ color: '#b45309', fontWeight: 800 }}>{selected.hp[2]}</td></tr>
-                      <tr><td>ATK</td><td>{selected.ad[0]}</td><td>{selected.ad[1]}</td><td style={{ color: '#b45309', fontWeight: 800 }}>{selected.ad[2]}</td></tr>
+                      <tr><td>STVL (ATK)</td><td>{selected.ad[0]}</td><td>{selected.ad[1]}</td><td style={{ color: '#b45309', fontWeight: 800 }}>{selected.ad[2]}</td></tr>
                       <tr><td>Giáp / KP</td><td colSpan={3}>{selected.armor} / {selected.mr} · TĐ {selected.as.toFixed(2)} · Mana {selected.startMana}/{selected.maxMana}</td></tr>
                     </tbody>
                   </table>

@@ -815,24 +815,9 @@ export class GameSession {
     const reuseShop = p.shop.length === SHOP_SIZE;
     const numTiers = SHOP_TIERS.length;
 
-    // Precompute remaining available pool weight per rollTier (1..5) ONCE per roll (zero allocations!)
+    // Precompute remaining available pool weight per rollTier (1..5) lazily ONCE per roll (zero closures/allocations!)
     const tierW = this.scratchTierWeights;
     tierW.fill(-1);
-
-    const getTierWeight = (t: 1 | 2 | 3 | 4 | 5): number => {
-      if (tierW[t] !== -1) return tierW[t];
-      const list = BEASTS_BY_ROLL_TIER[t];
-      let totalW = 0;
-      for (let bi = 0; bi < list.length; bi++) {
-        const b = list[bi];
-        if (hasMaxed && maxed.has(b.id)) continue;
-        if (b.unlockRequired && !this.unlockedMonsterIds.has(b.id)) continue;
-        const cnt = this.pool.get(b.id) ?? 0;
-        if (cnt > 0) totalW += cnt;
-      }
-      tierW[t] = totalW;
-      return totalW;
-    };
 
     for (let i = 0; i < SHOP_SIZE; i++) {
       const roll = this.rng.next() * 100;
@@ -851,9 +836,20 @@ export class GameSession {
 
       for (let oi = 0; oi < tierOrder.length; oi++) {
         const candTier = tierOrder[oi];
-        const totalW = getTierWeight(candTier);
+        const list = BEASTS_BY_ROLL_TIER[candTier];
+        let totalW = tierW[candTier];
+        if (totalW === -1) {
+          totalW = 0;
+          for (let bi = 0; bi < list.length; bi++) {
+            const b = list[bi];
+            if (hasMaxed && maxed.has(b.id)) continue;
+            if (b.unlockRequired && !this.unlockedMonsterIds.has(b.id)) continue;
+            const cnt = this.pool.get(b.id) ?? 0;
+            if (cnt > 0) totalW += cnt;
+          }
+          tierW[candTier] = totalW;
+        }
         if (totalW > 0) {
-          const list = BEASTS_BY_ROLL_TIER[candTier];
           let w = this.rng.next() * totalW;
           for (let bi = 0; bi < list.length; bi++) {
             const b = list[bi];

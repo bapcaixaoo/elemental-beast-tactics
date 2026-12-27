@@ -4,6 +4,7 @@ import {
   ALL_TRAITS,
   BEAST_DEFS,
   BUY_XP_COST,
+  DAMAGE_TYPE_META,
   MAX_LEVEL,
   ROLL_COST,
   SELL_VALUES,
@@ -196,6 +197,7 @@ const ShopCardsBar = memo(function ShopCardsBar() {
 
         const isSeven = def.cost === 7;
         const isNine = def.cost === 9;
+        const dmgMeta = DAMAGE_TYPE_META[def.damageType];
         const tierHeader = isNine
           ? `9G · Thần Quái · Bậc 5 (Roll chung 5G/7G/9G)`
           : isSeven
@@ -203,9 +205,10 @@ const ShopCardsBar = memo(function ShopCardsBar() {
             : `${def.cost}G · Bậc ${def.rollTier}`;
         const tip =
           `${def.name} (${tierHeader} · ${def.slotCost} Slot)\n` +
+          `Loại ST: ${dmgMeta.short} (${dmgMeta.full})\n` +
           `${ALL_TRAITS[def.origin].name} · ${ALL_TRAITS[def.element].name} · Tầm ${def.range}\n` +
           `HP: ${def.hp[0]} / ${def.hp[1]} / ${def.hp[2]}\n` +
-          `ATK: ${def.ad[0]} / ${def.ad[1]} / ${def.ad[2]}\n` +
+          `STVL (ATK): ${def.ad[0]} / ${def.ad[1]} / ${def.ad[2]}\n` +
           `${def.skillName}: ${def.skillDesc}`;
 
         return (
@@ -248,6 +251,7 @@ const ShopCardsBar = memo(function ShopCardsBar() {
                 </div>
               )}
               <span className="ebt-shop-key">[{idx + 1}]</span>
+              <span className={`ebt-dmg-tag ebt-shop-dmg ${def.damageType}`}>{dmgMeta.short}</span>
               {def.slotCost === 2 && <span className="ebt-slot2-tag">2 SLOT</span>}
             </div>
 

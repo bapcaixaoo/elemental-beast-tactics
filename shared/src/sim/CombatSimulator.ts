@@ -1962,23 +1962,31 @@ export class CombatSimulator {
             applyMagma(f);
           }
         } else {
-          // fighter / marksman
+          // fighter / marksman — strictly honors def.damageType ('physical' STVL vs 'magic' STPT)
+          const dmgKind = def.damageType;
           const hitCount = (def.id === 'plains_deer' || def.id === 'bfly_dragonfly' ? 2 : 1) + extraTargets;
-          const baseDmg = (def.role === 'fighter' ? caster.ad * 1.9 : caster.ad * 1.65) * (caster.star === 3 ? 1.55 : caster.star === 2 ? 1.15 : 1);
+          const baseDmg =
+            dmgKind === 'magic'
+              ? (145 + def.cost * 38) * starSkillMult * apMult
+              : (def.role === 'fighter' ? caster.ad * 1.9 : caster.ad * 1.65) *
+                (caster.star === 3 ? 1.55 : caster.star === 2 ? 1.15 : 1);
+          const isSkillCrit = () =>
+            dmgKind === 'physical'
+              ? def.id === 'toon_zebra' || this.rng.next() < caster.crit
+              : spellCrit();
+
           if (hitCount > 1) {
             const foes = this.units
               .filter((u) => u.team !== caster.team && u.alive)
               .sort((a, b) => hexDistance(b, caster) - hexDistance(a, caster))
               .slice(0, hitCount);
             for (const f of foes) {
-              this.dealDamage(caster, f, baseDmg * 0.78, 'magic', { isCrit: spellCrit() });
+              this.dealDamage(caster, f, baseDmg * 0.78, dmgKind, { isCrit: isSkillCrit() });
               applyMagma(f);
             }
           } else {
             for (const f of aoeEnemies(target, 1 + giantBonus + star3AoeBonus)) {
-              this.dealDamage(caster, f, baseDmg, def.role === 'fighter' ? 'physical' : 'magic', {
-                isCrit: def.id === 'toon_zebra' || spellCrit(),
-              });
+              this.dealDamage(caster, f, baseDmg, dmgKind, { isCrit: isSkillCrit() });
               applyMagma(f);
             }
           }

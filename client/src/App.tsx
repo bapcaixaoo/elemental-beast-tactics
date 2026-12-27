@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ALL_TRAITS, BEAST_DEFS, ELEMENTAL_HEX_DEFS, ITEM_DEFS, combineSigils, isSigil } from '@ebt/shared';
+import { ALL_TRAITS, BEAST_DEFS, DAMAGE_TYPE_META, ELEMENTAL_HEX_DEFS, ITEM_DEFS, combineSigils, isSigil } from '@ebt/shared';
 import { resetGameStore, useGameStore } from './store/gameStore';
 import { EngineController } from './engine/EngineController';
 import { NetClient } from './net/NetClient';
@@ -139,17 +139,23 @@ export function App() {
                 {combineNotice.text}
               </div>
             )}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 800, fontSize: 12.5 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 5, fontWeight: 800, fontSize: 12.5 }}>
               <span>{def.name} <span style={{ color: '#ca8a04' }}>{'★'.repeat(hoveredUnit.unit.star)}</span></span>
-              {def.slotCost === 2 && <span className="ebt-badge gold">2 SLOT</span>}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                <span className={`ebt-dmg-tag ${def.damageType}`}>{DAMAGE_TYPE_META[def.damageType].short}</span>
+                {def.slotCost === 2 && <span className="ebt-badge gold">2 SLOT</span>}
+              </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10.5, color: '#0369a1', marginTop: 2 }}>
               <TraitIcon id={def.origin} size={13} /> {ALL_TRAITS[def.origin].name}
               <TraitIcon id={def.element} size={13} /> {ALL_TRAITS[def.element].name}
               <span>· Tầm {def.range}</span>
             </div>
-            <div style={{ fontSize: 11, marginTop: 4 }}>
-              HP {def.hp[sIdx]} · ATK {def.ad[sIdx]} · Giáp {def.armor}/{def.mr} · TĐ {def.as.toFixed(2)}
+            <div style={{ fontSize: 10.5, fontWeight: 700, color: DAMAGE_TYPE_META[def.damageType].color, marginTop: 2 }}>
+              {DAMAGE_TYPE_META[def.damageType].short} ({DAMAGE_TYPE_META[def.damageType].full})
+            </div>
+            <div style={{ fontSize: 11, marginTop: 3 }}>
+              HP {def.hp[sIdx]} · STVL {def.ad[sIdx]} · Giáp {def.armor}/{def.mr} · TĐ {def.as.toFixed(2)}
             </div>
             <div style={{ fontSize: 10.5, color: '#b45309', marginTop: 4 }}>
               <b>{def.skillName}:</b> {def.skillDesc}

@@ -176,6 +176,27 @@ export function streakBonus(absStreak: number): number {
 export type OriginId = 'dino' | 'ocean' | 'jungle' | 'butterfly' | 'sky' | 'plains' | 'cartoon';
 export type ElementId = 'fire' | 'ice' | 'lightning' | 'poison' | 'shadow' | 'holy';
 export type TraitId = OriginId | ElementId;
+export type DamageType = 'physical' | 'magic';
+
+export const DAMAGE_TYPE_META: Record<
+  DamageType,
+  { short: 'STVL' | 'STPT'; full: string; color: string; bg: string; buildHint: string }
+> = {
+  physical: {
+    short: 'STVL',
+    full: 'Sát Thương Vật Lý',
+    color: '#ea580c',
+    bg: 'rgba(251, 146, 60, 0.2)',
+    buildHint: 'Ưu tiên trang bị STVL (ATK), Tốc Đánh & Chí Mạng',
+  },
+  magic: {
+    short: 'STPT',
+    full: 'Sát Thương Phép Thuật',
+    color: '#0284c7',
+    bg: 'rgba(56, 189, 248, 0.2)',
+    buildHint: 'Ưu tiên trang bị STPT (AP), Mana & Kháng/Giáp',
+  },
+};
 
 /** Elemental counter bonus: attacker -> defender => multiplier bonus */
 export const ELEMENT_COUNTER_BONUS: Partial<Record<ElementId, Partial<Record<ElementId, number>>>> = {
