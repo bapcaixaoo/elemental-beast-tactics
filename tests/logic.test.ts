@@ -23,6 +23,7 @@ import {
   SeededRng,
   axialToOffset,
   calcCoopLossDamage,
+  combineItems,
   combineSigils,
   computeDamage,
   computeFacingYaw,
@@ -239,8 +240,12 @@ describe('Combat-Phase Shop & 12-Slot Bench Operations (Fix Bug 2)', () => {
   });
 });
 
-describe('2-Slot Giants, 3★ Power Spike, Gentle HP Loss, Elemental Hexes & No Spirit', () => {
-  it('enforces slotCost: 2 cap while occupying 1 hex', () => {
+describe('Single 2-Slot King, 3★ Power Spike, Gentle HP Loss, Item Matrix & 3★ Shop Exclusion', () => {
+  it('enforces EXACTLY ONE slotCost: 2 beast (dino_trex) while occupying 1 hex', () => {
+    const giants = BEAST_LIST.filter((b) => b.slotCost === 2);
+    expect(giants.map((b) => b.id)).toEqual(['dino_trex']);
+    expect(BEAST_LIST.filter((b) => b.slotCost === 1).length).toBe(41);
+
     const s = new GameSession('SLOT02', 'solo', 202);
     s.startMatch('mod_balanced');
     s.enterPrepPhase();
@@ -248,9 +253,9 @@ describe('2-Slot Giants, 3★ Power Spike, Gentle HP Loss, Elemental Hexes & No 
     s.players[0].level = 3;
 
     const g1 = s.grantUnitToBench(0, 'dino_trex')!;
-    const g2 = s.grantUnitToBench(0, 'ocean_megalodon')!;
+    const g2 = s.grantUnitToBench(0, 'dino_trex')!;
     expect(BEAST_DEFS['dino_trex'].slotCost).toBe(2);
-    expect(BEAST_DEFS['ocean_megalodon'].slotCost).toBe(2);
+    expect(BEAST_DEFS['ocean_megalodon'].slotCost).toBe(1);
 
     expect(s.moveUnit(0, g1.uid, 'board', 2, 5).ok).toBe(true);
     expect(s.getUsedBoardSlots(0)).toBe(2);
@@ -259,6 +264,114 @@ describe('2-Slot Giants, 3★ Power Spike, Gentle HP Loss, Elemental Hexes & No 
     const u1 = s.grantUnitToBench(0, 'dino_raptor')!;
     expect(s.moveUnit(0, u1.uid, 'board', 3, 5).ok).toBe(true);
     expect(s.getUsedBoardSlots(0)).toBe(3);
+  });
+
+  it('excludes 3★ owned beasts from shop rolls (per-player) and rolls 1,000 times in < 20ms', () => {
+    const s = new GameSession('NO3STR', 'coop', 909);
+    s.startMatch('mod_balanced');
+    s.enterPrepPhase();
+    s.players[0].gold = 99999;
+    s.players[1].gold = 99999;
+    s.players[0].level = 8;
+    s.players[1].level = 8;
+
+    // Give P0 two 3★ beasts: one on board, one on bench
+    s.players[0].units = [
+      { uid: 'mx_board', defId: 'dino_raptor', star: 3, location: 'board', col: 2, row: 5, benchIndex: -1, items: [] },
+      { uid: 'mx_bench', defId: 'ocean_turtle', star: 3, location: 'bench', col: 0, row: 5, benchIndex: 0, items: [] },
+      { uid: 'mx_bench2', defId: 'dino_dilo', star: 3, location: 'bench', col: 0, row: 5, benchIndex: 1, items: [] },
+    ];
+    const banned = new Set(['dino_raptor', 'ocean_turtle', 'dino_dilo']);
+
+    for (let i = 0; i < 500; i++) {
+      expect(s.rollShop(0)).toBe(true);
+      for (const slot of s.players[0].shop) {
+        if (slot.defId) {
+          expect(banned.has(slot.defId), `Banned 3★ beast ${slot.defId} appeared on roll ${i}`).toBe(false);
+        }
+      }
+    }
+
+    // Co-op partner P1 without 3★ can STILL roll them!
+    let p1SawBanned = false;
+    for (let i = 0; i < 200; i++) {
+      s.rollShop(1);
+      if (s.players[1].shop.some((sl) => sl.defId && banned.has(sl.defId))) {
+        p1SawBanned = true;
+        break;
+      }
+    }
+    expect(p1SawBanned).toBe(true);
+
+    // Server Roll performance: 1,000 consecutive rolls < 20ms
+    const t0 = performance.now();
+    for (let i = 0; i < 1000; i++) {
+      s.rollShop(0);
+    }
+    const elapsedMs = performance.now() - t0;
+    console.log(`[PERF ROLL] 1,000 rollShop() calls in ${elapsedMs.toFixed(2)} ms`);
+    expect(elapsedMs).toBeLessThan(20);
+  });
+
+  it('completes 100% 6x6 item fusion matrix (21 unique combined items including A+A) and fuses identical sigils in equipItem', () => {
+    expect(SIGIL_IDS.length).toBe(6);
+    expect(COMBINED_ITEM_IDS.length).toBe(21);
+
+    const seen = new Set<string>();
+    for (const a of SIGIL_IDS) {
+      for (const b of SIGIL_IDS) {
+        const ab = combineItems(a, b);
+        const ba = combineItems(b, a);
+        expect(ab, `Missing fusion for ${a} + ${b}`).not.toBeNull();
+        expect(ab).toBe(ba);
+        const def = ITEM_DEFS[ab!];
+        expect(def.isCombined).toBe(true);
+        expect(def.passive && def.passive.length > 5).toBe(true);
+        expect(Object.keys(def.stats).length).toBeGreaterThan(0);
+        seen.add(ab!);
+      }
+    }
+    expect(seen.size).toBe(21);
+
+    // Verify equipItem actually fuses two identical sigils (A + A)
+    const s = new GameSession('ITEMAA', 'solo', 515);
+    s.startMatch('mod_balanced');
+    s.enterPrepPhase();
+    const u = s.getBoardUnits(0)[0];
+    s.players[0].items = ['sigil_fire', 'sigil_fire'];
+    expect(s.equipItem(0, 0, u.uid).ok).toBe(true);
+    const fuseRes = s.equipItem(0, 0, u.uid);
+    expect(fuseRes.ok).toBe(true);
+    expect(fuseRes.combined).toBe('item_inferno_greatsword');
+    expect(u.items).toEqual(['item_inferno_greatsword']);
+  });
+
+  it('drops abundant sigils/items (>= 10 across Levels 1..15)', () => {
+    const s = new GameSession('DROP15', 'solo', 777);
+    s.startMatch('mod_balanced');
+    // Level 1 starts with 2 sigils!
+    expect(s.players[0].items.length).toBe(2);
+
+    // Simulate winning Levels 1..15 directly through resolveCombatEnd
+    for (let lv = 1; lv <= 15; lv++) {
+      s.level = lv;
+      s.phase = 'combat';
+      s.combatSim = {
+        result: {
+          winnerSide: 0,
+          durationSec: 12,
+          survivingAllies: 3,
+          survivingEnemies: 0,
+          bossAlive: false,
+          bossSlain: lv % 5 === 0,
+          damageMeter: [],
+        },
+      } as unknown as CombatSimulator;
+      s.resolveCombatEnd();
+      s.advanceAfterRoundResult();
+    }
+    console.log(`[ITEMS Lv1..15] player items count = ${s.players[0].items.length}`);
+    expect(s.players[0].items.length).toBeGreaterThanOrEqual(10);
   });
 
   it('has dramatic 3★ vs 1★ spike (>= 3.4x stats) and 1x 3★ crushes 3x 1★ in combat', () => {
@@ -307,7 +420,7 @@ describe('2-Slot Giants, 3★ Power Spike, Gentle HP Loss, Elemental Hexes & No 
     expect(calcCoopLossDamage(3, 1, false)).toBe(2);
 
     expect(BEAST_LIST.length).toBe(42);
-    expect(COMBINED_ITEM_IDS.length).toBe(15);
+    expect(COMBINED_ITEM_IDS.length).toBe(21);
     expect(Object.keys(AUGMENT_DEFS).length).toBe(15);
     expect(ALL_ARENA_MODIFIER_IDS.length).toBe(6);
     for (const def of Object.values(AUGMENT_DEFS)) {
@@ -318,7 +431,7 @@ describe('2-Slot Giants, 3★ Power Spike, Gentle HP Loss, Elemental Hexes & No 
     }
 
     expect(combineSigils('sigil_fire', 'sigil_ice')).toBe('item_frostfire_blades');
-    expect(combineSigils('sigil_fire', 'sigil_fire')).toBeNull();
+    expect(combineSigils('sigil_fire', 'sigil_fire')).toBe('item_inferno_greatsword');
     expect(getElementCounterMultiplier('fire', 'poison')).toBeCloseTo(1.12);
     expect(computeDamage({ raw: 200, kind: 'physical', targetArmor: 100, targetMr: 0 }).finalDamage).toBe(100);
     expect(POOL_COUNTS[1]).toBeGreaterThan(0);

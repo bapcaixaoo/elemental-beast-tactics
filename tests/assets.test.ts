@@ -29,6 +29,24 @@ describe('Asset Integrity, 30 Kenney Emotes, Compression & Render Free Complianc
     }
   });
 
+  it('has all 42/42 pre-baked sunlit WebP portraits in client/public/assets/ui/portraits/', () => {
+    const dir = path.join(PUBLIC_ASSETS, 'ui/portraits');
+    expect(fs.existsSync(dir)).toBe(true);
+    for (const b of BEAST_LIST) {
+      const fp = path.join(dir, `${b.id}.webp`);
+      expect(fs.existsSync(fp), `Missing portrait ${b.id}.webp`).toBe(true);
+      const sz = fs.statSync(fp).size;
+      expect(sz, `Portrait too small: ${b.id}`).toBeGreaterThan(500);
+      expect(sz, `Portrait too large: ${b.id}`).toBeLessThanOrEqual(30 * 1024);
+      const hdr = Buffer.alloc(12);
+      const fd = fs.openSync(fp, 'r');
+      fs.readSync(fd, hdr, 0, 12, 0);
+      fs.closeSync(fd);
+      expect(hdr.subarray(0, 4).toString('ascii')).toBe('RIFF');
+      expect(hdr.subarray(8, 12).toString('ascii')).toBe('WEBP');
+    }
+  });
+
   it('all 105 animal GLBs exist, have valid glTF magic, and meet <= 300 KB compression target', () => {
     const urls = new Set<string>();
     for (const b of BEAST_LIST) for (const m of b.models) urls.add(m);

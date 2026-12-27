@@ -271,6 +271,7 @@ export class GameSession {
       p.connected = prev.connected;
       if (active) {
         p.items.push(this.rng.pick(SIGIL_IDS));
+        p.items.push(this.rng.pick(SIGIL_IDS));
         if (this.arenaModifier === 'mod_forge') p.items.push(this.rng.pick(SIGIL_IDS));
         if (this.arenaModifier === 'mod_royal_vault') p.gold += 5;
         if (this.arenaModifier === 'mod_evolution_pool') p.freeRolls += 1;
@@ -449,7 +450,7 @@ export class GameSession {
 
       const board = this.getBoardUnits(side);
       const colossiCount = board.filter((u) => (BEAST_DEFS[u.defId]?.slotCost ?? 1) === 2).length;
-      if (colossiCount >= 2) p.stats.used2Colossi = true;
+      if (colossiCount >= 1) p.stats.used2Colossi = true;
     }
   }
 
@@ -473,6 +474,10 @@ export class GameSession {
     }
 
     const odds = SHOP_ODDS[p.level] ?? SHOP_ODDS[MAX_LEVEL];
+    const maxedBeastIds = new Set<string>();
+    for (const u of p.units) {
+      if (u.star >= 3) maxedBeastIds.add(u.defId);
+    }
     const newShop: ShopSlot[] = [];
 
     for (let i = 0; i < SHOP_SIZE; i++) {
@@ -486,9 +491,17 @@ export class GameSession {
           break;
         }
       }
+
+      // Build fallback tier order: prefer rolled tier, lower tiers, then higher tiers
+      const tierOrder: number[] = [];
+      for (let fb = tier; fb >= 1; fb--) tierOrder.push(fb);
+      for (let fb = tier + 1; fb <= 5; fb++) tierOrder.push(fb);
+
       let chosen: string | null = null;
-      for (let fb = tier; fb >= 1 && !chosen; fb--) {
-        const cands = BEASTS_BY_COST[fb].filter((b) => (this.pool.get(b.id) ?? 0) > 0);
+      for (const fb of tierOrder) {
+        const cands = BEASTS_BY_COST[fb].filter(
+          (b) => (this.pool.get(b.id) ?? 0) > 0 && !maxedBeastIds.has(b.id)
+        );
         if (cands.length > 0) {
           const totalW = cands.reduce((s, c) => s + (this.pool.get(c.id) ?? 0), 0);
           let w = this.rng.next() * totalW;
@@ -500,6 +513,18 @@ export class GameSession {
             }
           }
           if (!chosen) chosen = cands[cands.length - 1].id;
+          break;
+        }
+      }
+
+      // Extreme edge case: player owns 3★ of 100% of all remaining pool beasts
+      if (!chosen) {
+        for (const fb of tierOrder) {
+          const cands = BEASTS_BY_COST[fb].filter((b) => (this.pool.get(b.id) ?? 0) > 0);
+          if (cands.length > 0) {
+            chosen = cands[this.rng.int(0, cands.length - 1)].id;
+            break;
+          }
         }
       }
       newShop.push({ defId: chosen, bought: false });
@@ -850,7 +875,6 @@ export class GameSession {
       const existingIdx = unit.items.findIndex((i) => isSigil(i));
       if (existingIdx !== -1) {
         const existing = unit.items[existingIdx];
-        if (existing === item) return { ok: false, reason: 'Hai Ấn cùng hệ không thể hợp nhất!' };
         const combined = combineSigils(existing, item);
         if (combined) {
           unit.items[existingIdx] = combined;
@@ -1026,11 +1050,15 @@ export class GameSession {
           p.gold += bonusGold;
           p.items.push(this.rng.pick(SIGIL_IDS));
           p.items.push(this.rng.pick(SIGIL_IDS));
-          if (dropCombined) p.items.push(this.rng.pick(COMBINED_ITEM_IDS));
-          else p.removers += 1;
+          if (dropCombined) {
+            p.items.push(this.rng.pick(COMBINED_ITEM_IDS));
+          } else {
+            p.items.push(this.rng.pick(SIGIL_IDS));
+            p.removers += 1;
+          }
           p.stats.bossesSlain++;
         }
-        rewardsNote = `Hạ Boss! +${hpHealed} HP, +${bonusGold}G & Rương Kho Báu`;
+        rewardsNote = `Hạ Boss! +${hpHealed} HP, +${bonusGold}G & Rương Kho Báu (${dropCombined ? '2 Ấn + 1 Đồ' : '3 Ấn + Búa'})`;
         this.pendingEvents.push({ type: 'loot_drop', x: 0, z: -2, kind: dropCombined ? 'item' : 'sigil' });
       }
     } else {
@@ -1081,6 +1109,30 @@ export class GameSession {
     if (this.teamHp <= 0) {
       this.finishMatch();
       return;
+    }
+
+    // Generous item drop schedule:
+    // - Boss loss consolation: +1 Base Sigil
+    // - Every even non-boss level (2, 4, 6, 8, 12, 14...): +1 Base Sigil (+30% chance of 2nd Sigil from Lv 11+)
+    if (bossLevel && res.winnerSide !== 0) {
+      for (const s of this.getActiveSides()) {
+        this.players[s].items.push(this.rng.pick(SIGIL_IDS));
+      }
+      this.pendingEvents.push({ type: 'loot_drop', x: 0, z: 2, kind: 'sigil' });
+    } else if (!bossLevel && this.level % 2 === 0) {
+      let extraCount = 0;
+      for (const s of this.getActiveSides()) {
+        const p = this.players[s];
+        p.items.push(this.rng.pick(SIGIL_IDS));
+        if (this.level >= 11 && this.rng.next() < 0.3) {
+          p.items.push(this.rng.pick(SIGIL_IDS));
+          extraCount++;
+        }
+      }
+      rewardsNote = rewardsNote
+        ? `${rewardsNote} • +${extraCount > 0 ? '2' : '1'} Ấn`
+        : `Rơi ${extraCount > 0 ? '1–2' : '1'} Ấn Nguyên Tố!`;
+      this.pendingEvents.push({ type: 'loot_drop', x: 0, z: 2, kind: 'sigil' });
     }
 
     // Payout economy for next level

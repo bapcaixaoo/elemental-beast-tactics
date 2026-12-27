@@ -263,6 +263,7 @@ export type ClientMsg =
 export type ServerMsg =
   | { type: 'welcome'; roomId: string; sessionToken: string; mySide: Side }
   | { type: 'state'; state: RoomStateSnapshot }
+  | { type: 'shop_delta'; shop: ShopSlot[]; gold: number; interest: number; freeRolls: number; shopLocked: boolean }
   | { type: 'combat'; frame: CombatFrameSnapshot }
   | { type: 'event'; event: CombatEvent }
   | { type: 'error'; message: string; code?: string }

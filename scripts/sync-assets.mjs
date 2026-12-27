@@ -751,13 +751,406 @@ function syncAudio() {
   console.log(`  Synced ${BGM_MAP.length} BGM + ${SFX_MAP.length} SFX + ${KENNEY_UI_AUDIO.length} UI audio files.`);
 }
 
+const PLAYABLE_PORTRAITS = [
+  // Khủng Long (6)
+  { id: 'dino_raptor', cost: 1, relGlb: 'dinosaur/troodon.glb' },
+  { id: 'dino_dilo', cost: 2, relGlb: 'dinosaur/dilophosaurus.glb' },
+  { id: 'dino_trike', cost: 2, relGlb: 'dinosaur/einiosaurus.glb' },
+  { id: 'dino_ptera', cost: 3, relGlb: 'dinosaur/rhamphorhynchus.glb' },
+  { id: 'dino_spino', cost: 4, relGlb: 'dinosaur/spinosaurus.glb' },
+  { id: 'dino_trex', cost: 5, relGlb: 'dinosaur/tyrannosaurus-rex.glb' },
+  // Đại Dương (6)
+  { id: 'ocean_stonefish', cost: 1, relGlb: 'fish/stonefish.glb' },
+  { id: 'ocean_turtle', cost: 1, relGlb: 'turtle/mint-animated-low-poly-sea-turtle.glb' },
+  { id: 'ocean_piranha', cost: 3, relGlb: 'fish/piranha-fish.glb' },
+  { id: 'ocean_plesio', cost: 3, relGlb: 'reptile/mint-animated-plesiosaurus.glb' },
+  { id: 'ocean_orca', cost: 4, relGlb: 'dolphin/mint-animated-orca.glb' },
+  { id: 'ocean_megalodon', cost: 5, relGlb: 'shark/mint-animated-megalodon-shark.glb' },
+  // Rừng Săn Mồi (6)
+  { id: 'jungle_boar', cost: 1, relGlb: 'jungle/tasmanian-devil.glb' },
+  { id: 'jungle_wolf', cost: 1, relGlb: 'wolf/mint-moving-red-fox.glb' },
+  { id: 'jungle_bear', cost: 2, relGlb: 'bear/black-bear.glb' },
+  { id: 'jungle_tiger', cost: 3, relGlb: 'jungle/african-lioness.glb' },
+  { id: 'jungle_ape', cost: 4, relGlb: 'jungle/gigantopithecus.glb' },
+  { id: 'jungle_saber', cost: 4, relGlb: 'jungle/saber-toothed-cat.glb' },
+  // Cánh Bướm (6)
+  { id: 'bfly_swallow', cost: 1, relGlb: 'butterfly/mint-animated-swallowtail-butterfly.glb' },
+  { id: 'bfly_monarch', cost: 2, relGlb: 'butterfly/mint-animated-monarch-butterfly.glb' },
+  { id: 'bfly_dragonfly', cost: 2, relGlb: 'butterfly/mint-animated-blue-dragonfly.glb' },
+  { id: 'bfly_morpho', cost: 3, relGlb: 'butterfly/mint-animated-blue-morpho-butterfly.glb' },
+  { id: 'bfly_luna', cost: 3, relGlb: 'butterfly/mint-animated-luna-moth.glb' },
+  { id: 'bfly_atlas', cost: 4, relGlb: 'butterfly/mint-animated-atlas-moth.glb' },
+  // Bầu Trời (6)
+  { id: 'sky_penguin', cost: 1, relGlb: 'penguin/mint-animated-adelie-penguin.glb' },
+  { id: 'sky_rooster', cost: 1, relGlb: 'chicken/mint-animated-rooster.glb' },
+  { id: 'sky_hawk', cost: 2, relGlb: 'chicken/mint-animated-wild-turkey.glb' },
+  { id: 'sky_raven', cost: 3, relGlb: 'bird/mint-animated-bat.glb' },
+  { id: 'sky_condor', cost: 4, relGlb: 'bird/andean-condor.glb' },
+  { id: 'sky_phoenix', cost: 5, relGlb: 'bird/mint-animated-stylized-fantasy-phoenix.glb' },
+  // Thảo Nguyên (6)
+  { id: 'plains_skunk', cost: 1, relGlb: 'racoon/mint-animated-striped-skunk.glb' },
+  { id: 'plains_rhino', cost: 2, relGlb: 'pig/mint-animated-warthog.glb' },
+  { id: 'plains_goat', cost: 2, relGlb: 'goat/mint-animated-merino-sheep.glb' },
+  { id: 'plains_deer', cost: 3, relGlb: 'deer/mint-animated-scimitar-oryx.glb' },
+  { id: 'plains_hippo', cost: 4, relGlb: 'elephant/mint-animated-hippopotamus.glb' },
+  { id: 'plains_mammoth', cost: 5, relGlb: 'elephant/mint-animated-woolly-mammoth.glb' },
+  // Ảo Ảnh Hoạt Hình (6)
+  { id: 'toon_chick', cost: 1, relGlb: 'cartoon/cartoon-baby-chick.glb' },
+  { id: 'toon_goldfish', cost: 2, relGlb: 'cartoon/cartoon-goldfish.glb' },
+  { id: 'toon_raptor', cost: 2, relGlb: 'cartoon/cartoon-velociraptor.glb' },
+  { id: 'toon_zebra', cost: 3, relGlb: 'cartoon/cartoon-zebra.glb' },
+  { id: 'toon_elephant', cost: 4, relGlb: 'cartoon/cartoon-elephant.glb' },
+  { id: 'toon_trex', cost: 5, relGlb: 'cartoon/cartoon-t-rex.glb' },
+];
+
+const TIER_PORTRAIT_BG = {
+  1: [203, 213, 225], // soft slate
+  2: [167, 243, 208], // sunlit mint
+  3: [186, 230, 253], // sunlit sky
+  4: [233, 213, 255], // sunlit lavender
+  5: [254, 240, 138], // sunlit gold
+};
+
+function transformPoint(m, x, y, z) {
+  return [
+    m[0] * x + m[4] * y + m[8] * z + m[12],
+    m[1] * x + m[5] * y + m[9] * z + m[13],
+    m[2] * x + m[6] * y + m[10] * z + m[14],
+  ];
+}
+
+function normalizeVec3(x, y, z) {
+  const len = Math.hypot(x, y, z) || 1;
+  return [x / len, y / len, z / len];
+}
+
+function buildLookAtBasis(eye, target) {
+  const forward = normalizeVec3(target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]);
+  const right = normalizeVec3(
+    forward[1] * 0 - forward[2] * 1,
+    forward[2] * 0 - forward[0] * 0,
+    forward[0] * 1 - forward[1] * 0
+  );
+  // right = cross(forward, up(0,1,0))
+  const r = normalizeVec3(-forward[2], 0, forward[0]);
+  // up = cross(right, forward)
+  const u = [
+    r[1] * forward[2] - r[2] * forward[1],
+    r[2] * forward[0] - r[0] * forward[2],
+    r[0] * forward[1] - r[1] * forward[0],
+  ];
+  void right;
+  return { forward, right: r, up: u };
+}
+
+async function renderBeastPortraitWebp(glbPath, outPath, cost, io, sharpMod) {
+  const doc = await io.read(glbPath);
+  const root = doc.getRoot();
+  const texCache = new Map();
+
+  for (const tex of root.listTextures()) {
+    const img = tex.getImage();
+    if (!img) continue;
+    try {
+      const { data, info } = await sharpMod(Buffer.from(img)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      texCache.set(tex, { data, w: info.width, h: info.height });
+    } catch {
+      // skip undecodable texture; falls back to baseColorFactor
+    }
+  }
+
+  // Collect all mesh triangles in world coordinates
+  const tris = [];
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+
+  const visitNode = (node) => {
+    const mesh = node.getMesh();
+    if (mesh) {
+      const wm = node.getWorldMatrix();
+      for (const prim of mesh.listPrimitives()) {
+        const mode = prim.getMode();
+        if (mode !== 4 && mode !== undefined) continue; // TRIANGLES only
+        const pos = prim.getAttribute('POSITION');
+        if (!pos) continue;
+        const uv = prim.getAttribute('TEXCOORD_0');
+        const col = prim.getAttribute('COLOR_0');
+        const idx = prim.getIndices();
+        const mat = prim.getMaterial();
+        const bcf = mat ? mat.getBaseColorFactor() : [0.85, 0.85, 0.85, 1];
+        const texObj = mat ? texCache.get(mat.getBaseColorTexture()) ?? null : null;
+
+        const vCount = pos.getCount();
+        const verts = new Float32Array(vCount * 3);
+        const uvs = uv ? new Float32Array(vCount * 2) : null;
+        const cols = col ? new Float32Array(vCount * 3) : null;
+        const tmp = [0, 0, 0];
+        const tmp2 = [0, 0, 0];
+        const tmpC = [1, 1, 1, 1];
+
+        for (let i = 0; i < vCount; i++) {
+          pos.getElement(i, tmp);
+          const p = transformPoint(wm, tmp[0], tmp[1], tmp[2]);
+          verts[i * 3] = p[0];
+          verts[i * 3 + 1] = p[1];
+          verts[i * 3 + 2] = p[2];
+          if (p[0] < minX) minX = p[0];
+          if (p[1] < minY) minY = p[1];
+          if (p[2] < minZ) minZ = p[2];
+          if (p[0] > maxX) maxX = p[0];
+          if (p[1] > maxY) maxY = p[1];
+          if (p[2] > maxZ) maxZ = p[2];
+          if (uv && uvs) {
+            uv.getElement(i, tmp2);
+            uvs[i * 2] = tmp2[0];
+            uvs[i * 2 + 1] = tmp2[1];
+          }
+          if (col && cols) {
+            col.getElement(i, tmpC);
+            cols[i * 3] = tmpC[0];
+            cols[i * 3 + 1] = tmpC[1];
+            cols[i * 3 + 2] = tmpC[2];
+          }
+        }
+
+        const triCount = idx ? Math.floor(idx.getCount() / 3) : Math.floor(vCount / 3);
+        for (let t = 0; t < triCount; t++) {
+          const i0 = idx ? idx.getScalar(t * 3) : t * 3;
+          const i1 = idx ? idx.getScalar(t * 3 + 1) : t * 3 + 1;
+          const i2 = idx ? idx.getScalar(t * 3 + 2) : t * 3 + 2;
+          tris.push({ verts, uvs, cols, i0, i1, i2, bcf, texObj });
+        }
+      }
+    }
+    for (const child of node.listChildren()) visitNode(child);
+  };
+
+  for (const scene of root.listScenes()) {
+    for (const child of scene.listChildren()) visitNode(child);
+  }
+
+  const SIZE = 256;
+  const img = new Uint8Array(SIZE * SIZE * 4);
+  const zBuf = new Float32Array(SIZE * SIZE);
+  zBuf.fill(Infinity);
+
+  // Bright sunlit tier-tinted radial gradient background
+  const tierRgb = TIER_PORTRAIT_BG[cost] ?? [203, 213, 225];
+  for (let y = 0; y < SIZE; y++) {
+    for (let x = 0; x < SIZE; x++) {
+      const dx = (x / SIZE - 0.5) * 2;
+      const dy = (y / SIZE - 0.44) * 2;
+      const d = Math.min(1, Math.hypot(dx, dy) / 1.18);
+      const t = d * d;
+      const off = (y * SIZE + x) * 4;
+      img[off] = Math.round(252 * (1 - t) + tierRgb[0] * t);
+      img[off + 1] = Math.round(252 * (1 - t) + tierRgb[1] * t);
+      img[off + 2] = Math.round(255 * (1 - t) + tierRgb[2] * t);
+      img[off + 3] = 255;
+    }
+  }
+
+  const cx = (minX + maxX) * 0.5;
+  const cy = (minY + maxY) * 0.5;
+  const cz = (minZ + maxZ) * 0.5;
+  const spanX = Math.max(1e-4, maxX - minX);
+  const spanY = Math.max(1e-4, maxY - minY);
+  const spanZ = Math.max(1e-4, maxZ - minZ);
+  const maxSpan = Math.max(spanX, spanY, spanZ);
+  const scale = 1.18 / maxSpan;
+
+  // Rotate around Y by -0.45 rad (dramatic 3/4 front view; all beasts face +Z)
+  const yaw = -0.45;
+  const cosY = Math.cos(yaw);
+  const sinY = Math.sin(yaw);
+
+  const eye = [0.34, 0.34, 1.95];
+  const target = [0, 0.0, 0];
+  const { forward, right, up } = buildLookAtBasis(eye, target);
+  const fovScale = 1 / Math.tan((35 * Math.PI) / 360);
+  const half = SIZE * 0.5;
+  const sunDir = normalizeVec3(0.45, 0.78, 0.55);
+
+  const projectVertex = (x, y, z) => {
+    const nx = (x - cx) * scale;
+    const ny = (y - cy) * scale;
+    const nz = (z - cz) * scale;
+    const rx = nx * cosY + nz * sinY;
+    const rz = -nx * sinY + nz * cosY;
+    const vx = rx - eye[0];
+    const vy = ny - eye[1];
+    const vz = rz - eye[2];
+    const depth = vx * forward[0] + vy * forward[1] + vz * forward[2];
+    if (depth <= 0.1) return null;
+    const px = vx * right[0] + vy * right[1] + vz * right[2];
+    const py = vx * up[0] + vy * up[1] + vz * up[2];
+    const sx = half + (px / depth) * fovScale * half;
+    const sy = half - (py / depth) * fovScale * half;
+    return [sx, sy, depth, rx, ny, rz];
+  };
+
+  let fgPixels = 0;
+  for (let ti = 0; ti < tris.length; ti++) {
+    const tr = tris[ti];
+    const { verts, uvs, cols, i0, i1, i2, bcf, texObj } = tr;
+    const p0 = projectVertex(verts[i0 * 3], verts[i0 * 3 + 1], verts[i0 * 3 + 2]);
+    const p1 = projectVertex(verts[i1 * 3], verts[i1 * 3 + 1], verts[i1 * 3 + 2]);
+    const p2 = projectVertex(verts[i2 * 3], verts[i2 * 3 + 1], verts[i2 * 3 + 2]);
+    if (!p0 || !p1 || !p2) continue;
+
+    const minPx = Math.max(0, Math.floor(Math.min(p0[0], p1[0], p2[0])));
+    const maxPx = Math.min(SIZE - 1, Math.ceil(Math.max(p0[0], p1[0], p2[0])));
+    const minPy = Math.max(0, Math.floor(Math.min(p0[1], p1[1], p2[1])));
+    const maxPy = Math.min(SIZE - 1, Math.ceil(Math.max(p0[1], p1[1], p2[1])));
+    if (minPx > maxPx || minPy > maxPy) continue;
+
+    const area = (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p2[0] - p0[0]) * (p1[1] - p0[1]);
+    if (Math.abs(area) < 1e-4) continue;
+    const invArea = 1 / area;
+
+    // Face normal in rotated space for bright sunlit double-sided shading
+    const e1x = p1[3] - p0[3], e1y = p1[4] - p0[4], e1z = p1[5] - p0[5];
+    const e2x = p2[3] - p0[3], e2y = p2[4] - p0[4], e2z = p2[5] - p0[5];
+    const fn = normalizeVec3(
+      e1y * e2z - e1z * e2y,
+      e1z * e2x - e1x * e2z,
+      e1x * e2y - e1y * e2x
+    );
+    const ndl = Math.abs(fn[0] * sunDir[0] + fn[1] * sunDir[1] + fn[2] * sunDir[2]);
+    const hemi = 0.5 + 0.5 * fn[1];
+    const light = Math.min(1.22, 0.54 + 0.54 * ndl + 0.16 * hemi);
+
+    const invZ0 = 1 / p0[2];
+    const invZ1 = 1 / p1[2];
+    const invZ2 = 1 / p2[2];
+
+    const u0 = uvs ? uvs[i0 * 2] : 0;
+    const v0 = uvs ? uvs[i0 * 2 + 1] : 0;
+    const u1 = uvs ? uvs[i1 * 2] : 0;
+    const v1 = uvs ? uvs[i1 * 2 + 1] : 0;
+    const u2 = uvs ? uvs[i2 * 2] : 0;
+    const v2 = uvs ? uvs[i2 * 2 + 1] : 0;
+
+    for (let y = minPy; y <= maxPy; y++) {
+      for (let x = minPx; x <= maxPx; x++) {
+        const px = x + 0.5;
+        const py = y + 0.5;
+        const w0 = ((p1[0] - px) * (p2[1] - py) - (p2[0] - px) * (p1[1] - py)) * invArea;
+        const w1 = ((p2[0] - px) * (p0[1] - py) - (p0[0] - px) * (p2[1] - py)) * invArea;
+        const w2 = 1 - w0 - w1;
+        if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+
+        const invZ = w0 * invZ0 + w1 * invZ1 + w2 * invZ2;
+        const z = 1 / invZ;
+        const bufIdx = y * SIZE + x;
+        if (z >= zBuf[bufIdx]) continue;
+
+        let cr = bcf[0], cg = bcf[1], cb = bcf[2], ca = bcf[3];
+        if (texObj && uvs) {
+          let tu = (w0 * u0 * invZ0 + w1 * u1 * invZ1 + w2 * u2 * invZ2) * z;
+          let tv = (w0 * v0 * invZ0 + w1 * v1 * invZ1 + w2 * v2 * invZ2) * z;
+          tu = tu - Math.floor(tu);
+          tv = tv - Math.floor(tv);
+          const tx = Math.min(texObj.w - 1, Math.max(0, Math.floor(tu * texObj.w)));
+          const ty = Math.min(texObj.h - 1, Math.max(0, Math.floor(tv * texObj.h)));
+          const toff = (ty * texObj.w + tx) * 4;
+          const trA = texObj.data[toff + 3] / 255;
+          if (trA < 0.25) continue;
+          cr *= texObj.data[toff] / 255;
+          cg *= texObj.data[toff + 1] / 255;
+          cb *= texObj.data[toff + 2] / 255;
+          ca *= trA;
+        }
+        if (cols) {
+          cr *= w0 * cols[i0 * 3] + w1 * cols[i1 * 3] + w2 * cols[i2 * 3];
+          cg *= w0 * cols[i0 * 3 + 1] + w1 * cols[i1 * 3 + 1] + w2 * cols[i2 * 3 + 1];
+          cb *= w0 * cols[i0 * 3 + 2] + w1 * cols[i1 * 3 + 2] + w2 * cols[i2 * 3 + 2];
+        }
+        if (ca < 0.2) continue;
+
+        if (zBuf[bufIdx] === Infinity) fgPixels++;
+        zBuf[bufIdx] = z;
+
+        // Slight sunlit gamma boost so colors look crisp & vibrant
+        const r = Math.min(255, Math.round(Math.pow(Math.min(1, cr * light), 0.92) * 255));
+        const g = Math.min(255, Math.round(Math.pow(Math.min(1, cg * light), 0.92) * 255));
+        const b = Math.min(255, Math.round(Math.pow(Math.min(1, cb * light), 0.92) * 255));
+        const off = bufIdx * 4;
+        img[off] = r;
+        img[off + 1] = g;
+        img[off + 2] = b;
+        img[off + 3] = 255;
+      }
+    }
+  }
+
+  ensureDir(path.dirname(outPath));
+  await sharpMod(Buffer.from(img.buffer), { raw: { width: SIZE, height: SIZE, channels: 4 } })
+    .resize(128, 128, { kernel: 'lanczos3' })
+    .webp({ quality: 84 })
+    .toFile(outPath);
+
+  return fgPixels / (SIZE * SIZE);
+}
+
+async function syncPortraits(cache) {
+  console.log('\n[5/5] Pre-baking 42 offline sunlit 3D beast portraits (128x128 WebP)...');
+  const { NodeIO } = await import('./node_modules/@gltf-transform/core/dist/index.js');
+  const { ALL_EXTENSIONS } = await import('./node_modules/@gltf-transform/extensions/dist/index.js');
+  const { MeshoptDecoder } = await import('./node_modules/meshoptimizer/meshopt_decoder.mjs');
+  const sharpMod = (await import('./node_modules/sharp/lib/index.js')).default;
+
+  await MeshoptDecoder.ready;
+  const io = new NodeIO()
+    .registerExtensions(ALL_EXTENSIONS)
+    .registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+
+  const outDir = path.join(PUBLIC_ASSETS, 'ui/portraits');
+  ensureDir(outDir);
+  const VERSION = 'v1-sunlit';
+  let baked = 0;
+  let skipped = 0;
+  let minCov = 1;
+
+  for (const entry of PLAYABLE_PORTRAITS) {
+    const glbPath = path.join(PUBLIC_ASSETS, 'models/animals', entry.relGlb);
+    const outPath = path.join(outDir, `${entry.id}.webp`);
+    if (!fs.existsSync(glbPath)) throw new Error(`Missing compressed GLB for portrait: ${glbPath}`);
+    const st = fs.statSync(glbPath);
+    const cKey = `portrait:${entry.id}`;
+    const cached = cache[cKey];
+    if (
+      cached &&
+      cached.version === VERSION &&
+      cached.glbSize === st.size &&
+      cached.glbMtime === st.mtimeMs &&
+      fs.existsSync(outPath) &&
+      fs.statSync(outPath).size > 500
+    ) {
+      skipped++;
+      continue;
+    }
+
+    const cov = await renderBeastPortraitWebp(glbPath, outPath, entry.cost, io, sharpMod);
+    if (cov < minCov) minCov = cov;
+    if (cov < 0.03) {
+      console.warn(`  [portrait WARN] ${entry.id} low coverage: ${(cov * 100).toFixed(1)}%`);
+    }
+    cache[cKey] = { version: VERSION, glbSize: st.size, glbMtime: st.mtimeMs, cov: +cov.toFixed(3) };
+    baked++;
+  }
+
+  saveCache(cache);
+  console.log(`  Portraits done: baked ${baked}, cached ${skipped}, min coverage ${(minCov * 100).toFixed(1)}%`);
+}
+
 async function main() {
   if (!fs.existsSync(GLTF_CLI)) {
     throw new Error(`Missing @gltf-transform/cli at ${GLTF_CLI}. Run: npm --prefix scripts install`);
   }
   ensureDir(PUBLIC_ASSETS);
 
-  console.log(`[1/4] Compressing ${ANIMAL_FILES.length} animal GLBs (target <= 300 KB, Meshopt+WebP)...`);
+  console.log(`[1/5] Compressing ${ANIMAL_FILES.length} animal GLBs (target <= 300 KB, Meshopt+WebP)...`);
   const cache = loadCache();
   const reportRows = await runPool(ANIMAL_FILES, (rel) => compressAnimalGlb(rel, cache), CONCURRENCY);
   saveCache(cache);
@@ -809,6 +1202,7 @@ async function main() {
   syncKenney();
   syncVfx();
   syncAudio();
+  await syncPortraits(cache);
 
   console.log('\nAsset sync complete!');
 }

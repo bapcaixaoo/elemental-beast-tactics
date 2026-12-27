@@ -81,12 +81,12 @@ export function generateEnemyWave(
 
   // Smooth endless curve: enemy power already grows via cost tier, count, star level, and items,
   // so hpMult/adMult scale gently Lv 1-15 (allowing strong 3★+2-Slot teams to shine!) before ramping Lv 16+
-  let hpMult = (0.62 + safeLevel * 0.032) * (playerCount === 1 ? 0.88 : 1.0);
-  let adMult = (0.60 + safeLevel * 0.028) * (playerCount === 1 ? 0.88 : 1.0);
+  let hpMult = (0.68 + safeLevel * 0.035) * (playerCount === 1 ? 1.0 : 1.0);
+  let adMult = (0.66 + safeLevel * 0.032) * (playerCount === 1 ? 1.0 : 1.0);
 
   if (safeLevel > 5) {
-    hpMult *= 1 + (safeLevel - 5) * 0.042;
-    adMult *= 1 + (safeLevel - 5) * 0.032;
+    hpMult *= 1 + (safeLevel - 5) * 0.054;
+    adMult *= 1 + (safeLevel - 5) * 0.041;
   }
   if (safeLevel > 15) {
     const mid = safeLevel - 15;

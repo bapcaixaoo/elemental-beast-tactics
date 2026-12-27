@@ -168,6 +168,14 @@ interface SimUnit {
   hasFrostfire: boolean;
   hasRageblade: boolean;
   hasYinYang: boolean;
+  hasInfernoGreatsword: boolean;
+  hasGlacierArmor: boolean;
+  hasThunderTwinblades: boolean;
+  hasEmeraldStaff: boolean;
+  hasReaperScythe: boolean;
+  hasSanctuaryShield: boolean;
+  glacierArmorShieldUsed: boolean;
+  sanctuaryTick: number;
   sunfireTick: number;
   elderwoodTick: number;
   bossStompTimer: number;
@@ -428,7 +436,7 @@ export class CombatSimulator {
       as *= 1.18;
       ap += 18;
     }
-    if (this.hasSideAug(army.side, 'aug_g_colossus') && def.slotCost === 2) {
+    if (this.hasSideAug(army.side, 'aug_g_colossus') && (def.slotCost === 2 || def.cost === 5)) {
       maxHp *= 1.22;
       ad *= 1.18;
       maxMana = Math.round(maxMana * 0.85);
@@ -559,6 +567,8 @@ export class CombatSimulator {
       bloodbladeShieldUsed: false,
       frostveilFreezeUsed: false,
       ragebladeStacks: 0,
+      glacierArmorShieldUsed: false,
+      sanctuaryTick: 4.0,
       sunfireTick: 1,
       elderwoodTick: 2,
       bossStompTimer: 99,
@@ -683,6 +693,8 @@ export class CombatSimulator {
       bloodbladeShieldUsed: false,
       frostveilFreezeUsed: false,
       ragebladeStacks: 0,
+      glacierArmorShieldUsed: false,
+      sanctuaryTick: 4.0,
       sunfireTick: 1,
       elderwoodTick: 2,
       bossStompTimer: eu.isBoss ? 5.0 : 99,
@@ -721,6 +733,12 @@ export class CombatSimulator {
     let hasFrostfire = false;
     let hasRageblade = false;
     let hasYinYang = false;
+    let hasInfernoGreatsword = false;
+    let hasGlacierArmor = false;
+    let hasThunderTwinblades = false;
+    let hasEmeraldStaff = false;
+    let hasReaperScythe = false;
+    let hasSanctuaryShield = false;
     let frostveilCcImmune = false;
 
     for (const id of items) {
@@ -739,6 +757,12 @@ export class CombatSimulator {
       if (id === 'item_frostfire_blades') hasFrostfire = true;
       if (id === 'item_storm_rageblade') hasRageblade = true;
       if (id === 'item_yinyang_crown') hasYinYang = true;
+      if (id === 'item_inferno_greatsword') hasInfernoGreatsword = true;
+      if (id === 'item_eternal_glacier_armor') hasGlacierArmor = true;
+      if (id === 'item_thunderlord_twinblades') hasThunderTwinblades = true;
+      if (id === 'item_emerald_overlord_staff') hasEmeraldStaff = true;
+      if (id === 'item_abyssal_reaper_scythe') hasReaperScythe = true;
+      if (id === 'item_celestial_sanctuary_shield') hasSanctuaryShield = true;
       if (id === 'item_frostveil_cloak') frostveilCcImmune = true;
     }
 
@@ -755,6 +779,12 @@ export class CombatSimulator {
       hasFrostfire,
       hasRageblade,
       hasYinYang,
+      hasInfernoGreatsword,
+      hasGlacierArmor,
+      hasThunderTwinblades,
+      hasEmeraldStaff,
+      hasReaperScythe,
+      hasSanctuaryShield,
       frostveilCcImmune,
     };
   }
@@ -850,6 +880,14 @@ export class CombatSimulator {
       hasFrostfire: false,
       hasRageblade: false,
       hasYinYang: false,
+      hasInfernoGreatsword: false,
+      hasGlacierArmor: false,
+      hasThunderTwinblades: false,
+      hasEmeraldStaff: false,
+      hasReaperScythe: false,
+      hasSanctuaryShield: false,
+      glacierArmorShieldUsed: true,
+      sanctuaryTick: 99,
       sunfireTick: 99,
       elderwoodTick: 99,
       bossStompTimer: 99,
@@ -1096,6 +1134,17 @@ export class CombatSimulator {
       if (near) this.applyCc(near, 'freeze', 1.2);
     }
 
+    if (target.hasGlacierArmor && !target.glacierArmorShieldUsed && target.hp > 0 && target.hp <= target.maxHp * 0.5) {
+      target.glacierArmorShieldUsed = true;
+      const sh = Math.round(target.maxHp * 0.22);
+      target.shields.push({ amount: sh, remaining: 6 });
+      target.meter.shielded += sh;
+    }
+
+    if (attacker?.hasReaperScythe && !target.isBoss && target.hp > 0 && target.hp <= target.maxHp * 0.12) {
+      target.hp = 0;
+    }
+
     if (target.origin === 'butterfly' && this.traitTier(target.team, 'butterfly') >= 3 && !target.status.dodgeOnceUsed && target.hp > 0 && target.hp <= target.maxHp * 0.4) {
       target.status.dodgeOnceUsed = true;
       const safe = findNearestFreeHex({ col: target.col, row: target.team === 0 ? 7 : 0 }, this.isOccupied);
@@ -1255,6 +1304,31 @@ export class CombatSimulator {
       attacker.mana = Math.min(attacker.maxMana, attacker.mana + 4);
     }
 
+    if (isCrit && attacker.hasReaperScythe && target.alive) {
+      this.dealDamage(attacker, target, attacker.ad * 0.2, 'true');
+    }
+
+    if (attacker.hasInfernoGreatsword && attacker.attackCount % 3 === 0) {
+      for (const f of this.units) {
+        if (f.team !== attacker.team && f.alive && hexDistance(f, target) <= 1) {
+          this.dealDamage(attacker, f, attacker.ad * 1.35, 'magic', { element: 'fire' });
+          f.status.burnTimer = Math.max(f.status.burnTimer, 3);
+          f.status.burnDpsPct = Math.max(f.status.burnDpsPct, 0.03);
+        }
+      }
+    }
+
+    if (attacker.hasThunderTwinblades && attacker.attackCount % 3 === 0) {
+      const foes = this.units
+        .filter((e) => e.team !== attacker.team && e.alive)
+        .sort((a, b) => hexDistance(a, target) - hexDistance(b, target))
+        .slice(0, 2);
+      for (const f of foes) {
+        this.dealDamage(attacker, f, 105, 'magic', { element: 'lightning' });
+      }
+      attacker.mana = Math.min(attacker.maxMana, attacker.mana + 6);
+    }
+
     if (attacker.hasFrostfire && target.alive) {
       if (attacker.attackCount % 2 === 1) {
         target.status.burnTimer = Math.max(target.status.burnTimer, 3);
@@ -1317,6 +1391,12 @@ export class CombatSimulator {
 
     if (!ranged && target.alive && this.traitTier(target.team, 'plains') >= 3) {
       this.dealDamage(target, attacker, attacker.ad * 0.22, 'magic', { element: 'holy' });
+    }
+
+    if (target.alive && target.hasGlacierArmor && attacker.alive) {
+      this.dealDamage(target, attacker, 28, 'magic', { element: 'ice' });
+      attacker.status.chillTimer = Math.max(attacker.status.chillTimer, 2);
+      attacker.status.chillPct = Math.max(attacker.status.chillPct, 0.25);
     }
 
     if (target.alive && target.hasStaticBuckler) {
@@ -1385,6 +1465,18 @@ export class CombatSimulator {
       }
     }
 
+    if (caster.hasEmeraldStaff) {
+      for (const f of this.units) {
+        if (f.team !== caster.team && f.alive && hexDistance(f, target) <= 1) {
+          f.status.poisonTimer = Math.max(f.status.poisonTimer, 4);
+          f.status.poisonStacks = Math.min(6, f.status.poisonStacks + 2);
+          f.status.poisonDpsPerStack = Math.max(f.status.poisonDpsPerStack, 32);
+          f.status.grievousTimer = Math.max(f.status.grievousTimer, 4);
+          f.status.grievousPct = Math.max(f.status.grievousPct, 0.4);
+        }
+      }
+    }
+
     const applyMagma = (f: SimUnit) => {
       if (!caster.hasMagmaVenom) return;
       f.status.burnTimer = Math.max(f.status.burnTimer, 3);
@@ -1404,12 +1496,18 @@ export class CombatSimulator {
 
     switch (def.id) {
       case 'dino_trex': {
+        // Sole 2-Slot Apex King — massive shield + wider stun & inferno breath!
+        const sh = Math.round(caster.maxHp * 0.2);
+        caster.shields.push({ amount: sh, remaining: 5 });
+        caster.meter.shielded += sh;
         const radius = 2 + giantBonus + star3AoeBonus;
+        const stunDur = caster.star === 1 ? 1.5 : caster.star === 2 ? 2.0 : 2.8;
+        const baseDmg = caster.star === 1 ? 560 : caster.star === 2 ? 960 : 1950;
         for (const f of aoeEnemies(caster, radius)) {
-          this.applyCc(f, 'stun', 1.2 * ccMult);
-          this.dealDamage(caster, f, 420 * starSkillMult * apMult, 'magic', { isCrit: spellCrit() });
+          this.applyCc(f, 'stun', stunDur);
+          this.dealDamage(caster, f, baseDmg * apMult, 'magic', { isCrit: spellCrit() });
           f.status.burnTimer = 4;
-          f.status.burnDpsPct = Math.max(f.status.burnDpsPct, caster.star === 1 ? 0.06 : caster.star === 2 ? 0.08 : 0.12);
+          f.status.burnDpsPct = Math.max(f.status.burnDpsPct, caster.star === 1 ? 0.08 : caster.star === 2 ? 0.1 : 0.15);
           applyMagma(f);
         }
         break;
@@ -1796,6 +1894,18 @@ export class CombatSimulator {
         if (u.elderwoodTick <= 0) {
           u.elderwoodTick = 2.0;
           this.healUnit(u, u.maxHp * 0.045, u);
+        }
+      }
+      if (u.hasSanctuaryShield) {
+        u.sanctuaryTick -= dt;
+        if (u.sanctuaryTick <= 0) {
+          u.sanctuaryTick = 4.0;
+          const sh = Math.round(u.maxHp * 0.12);
+          u.shields.push({ amount: sh, remaining: 4.0 });
+          u.meter.shielded += sh;
+          u.status.stun = 0;
+          u.status.freeze = 0;
+          u.status.silence = 0;
         }
       }
 

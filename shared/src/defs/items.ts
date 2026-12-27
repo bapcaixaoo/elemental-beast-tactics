@@ -21,7 +21,13 @@ export type CombinedItemId =
   | 'item_seraph_wings'
   | 'item_soulbane_orb'
   | 'item_revival_chalice'
-  | 'item_yinyang_crown';
+  | 'item_yinyang_crown'
+  | 'item_inferno_greatsword'
+  | 'item_eternal_glacier_armor'
+  | 'item_thunderlord_twinblades'
+  | 'item_emerald_overlord_staff'
+  | 'item_abyssal_reaper_scythe'
+  | 'item_celestial_sanctuary_shield';
 
 export type ItemId = SigilId | CombinedItemId;
 
@@ -283,6 +289,74 @@ export const ITEM_DEFS: Record<ItemId, ItemDef> = {
     statsLabel: '+20% CM, +30 Giáp/KP',
     passive: '+15% STVL, +15 AP, +15% ST gây ra & -10% ST nhận khi > 50% HP.',
   },
+
+  // 6 Identical-Sigil (A + A) Combined Items -> Full 21-item matrix (6*7/2)
+  item_inferno_greatsword: {
+    id: 'item_inferno_greatsword',
+    name: 'Đại Kiếm Viêm Đế',
+    isCombined: true,
+    recipe: ['sigil_fire', 'sigil_fire'],
+    color: '#ea580c',
+    icon: '🌋',
+    stats: { ad: 36, adPct: 0.18 },
+    statsLabel: '+36 STVL, +18% STVL',
+    passive: 'Mỗi đòn đánh thứ 3 nổ cầu lửa 1 ô hex gây 135% STVL sát thương Hỏa & Thiêu Đốt 3s.',
+  },
+  item_eternal_glacier_armor: {
+    id: 'item_eternal_glacier_armor',
+    name: 'Băng Giáp Vĩnh Hằng',
+    isCombined: true,
+    recipe: ['sigil_ice', 'sigil_ice'],
+    color: '#0284c7',
+    icon: '💎',
+    stats: { hp: 520 },
+    statsLabel: '+520 HP',
+    passive: 'Phản 28 ST Băng + Tê Cóng (-25% TĐ) khi bị đánh; dưới 50% HP nhận Khiên 22% MaxHP (1 lần/trận).',
+  },
+  item_thunderlord_twinblades: {
+    id: 'item_thunderlord_twinblades',
+    name: 'Song Đao Lôi Thần',
+    isCombined: true,
+    recipe: ['sigil_lightning', 'sigil_lightning'],
+    color: '#ca8a04',
+    icon: '🌩️',
+    stats: { as: 0.42 },
+    statsLabel: '+42% Tốc Đánh',
+    passive: 'Mỗi đòn đánh thứ 3 phóng sét đôi vào 2 địch (105 ST Lôi) & hồi +6 Mana.',
+  },
+  item_emerald_overlord_staff: {
+    id: 'item_emerald_overlord_staff',
+    name: 'Pháp Trượng Độc Đế',
+    isCombined: true,
+    recipe: ['sigil_poison', 'sigil_poison'],
+    color: '#16a34a',
+    icon: '🧪',
+    stats: { ap: 55 },
+    statsLabel: '+55 AP',
+    passive: 'Tung chiêu phát tán 2 tầng Nọc Độc (32 ST/s, 4s) & giảm 40% hồi máu cho địch trong 1 ô.',
+  },
+  item_abyssal_reaper_scythe: {
+    id: 'item_abyssal_reaper_scythe',
+    name: 'Lưỡi Hái Hư Không',
+    isCombined: true,
+    recipe: ['sigil_shadow', 'sigil_shadow'],
+    color: '#7c3aed',
+    icon: '🌙',
+    stats: { crit: 0.4, dmgAmp: 0.15 },
+    statsLabel: '+40% Chí Mạng, +15% ST',
+    passive: 'Đòn Chí Mạng gây thêm +20% ST Chuẩn & kết liễu mục tiêu thường dưới 12% HP.',
+  },
+  item_celestial_sanctuary_shield: {
+    id: 'item_celestial_sanctuary_shield',
+    name: 'Thánh Khiên Thiên Giới',
+    isCombined: true,
+    recipe: ['sigil_holy', 'sigil_holy'],
+    color: '#d97706',
+    icon: '☀️',
+    stats: { armor: 52, mr: 52 },
+    statsLabel: '+52 Giáp & KP',
+    passive: 'Mỗi 4s tự tạo Khiên 12% MaxHP (4s) & thanh tẩy Choáng / Đóng Băng / Câm Lặng.',
+  },
 };
 
 export const COMBINED_ITEM_IDS: CombinedItemId[] = (Object.keys(ITEM_DEFS) as ItemId[]).filter(
@@ -300,8 +374,11 @@ for (const cid of COMBINED_ITEM_IDS) {
   RECIPE_MAP.set([rec[0], rec[1]].sort().join('+'), cid);
 }
 
-/** Order-independent sigil fusion. Returns null if identical or invalid. */
+/** Order-independent sigil fusion for ALL 6x7/2 = 21 pairs (including identical A + A). */
 export function combineSigils(a: ItemId, b: ItemId): CombinedItemId | null {
-  if (!isSigil(a) || !isSigil(b) || a === b) return null;
+  if (!isSigil(a) || !isSigil(b)) return null;
   return RECIPE_MAP.get([a, b].sort().join('+')) ?? null;
 }
+
+/** Symmetric alias for combineSigils. */
+export const combineItems = combineSigils;

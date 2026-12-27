@@ -48,17 +48,18 @@ export function AugmentModal() {
                   alignItems: 'center',
                   gap: 8,
                   border: `2px solid ${def.color}`,
-                  background: 'linear-gradient(180deg, rgba(30,41,59,0.95), rgba(11,18,32,0.98))',
+                  background: 'linear-gradient(180deg, #ffffff, #eef6fc)',
+                  color: '#0f172a',
                 }}
                 onClick={() => {
                   AudioManager.playSfx('sfx_tech');
                   NetClient.send({ type: 'pick_augment', augmentId: aid });
                 }}
               >
-                <span style={{ fontSize: 10, fontWeight: 900, color: def.color, letterSpacing: 1.4 }}>{tierLabel}</span>
+                <span style={{ fontSize: 10, fontWeight: 900, color: '#b45309', letterSpacing: 1.4 }}>{tierLabel}</span>
                 <EmoteIcon name={def.emote} size={36} />
-                <span style={{ fontSize: 14.5, fontWeight: 800, color: '#f8fafc' }}>{def.name}</span>
-                <span style={{ fontSize: 11.5, color: '#cbd5e1', fontWeight: 400, lineHeight: 1.4 }}>{def.desc}</span>
+                <span style={{ fontSize: 14.5, fontWeight: 800, color: '#0f172a' }}>{def.name}</span>
+                <span style={{ fontSize: 11.5, color: '#334155', fontWeight: 500, lineHeight: 1.4 }}>{def.desc}</span>
               </button>
             );
           })}

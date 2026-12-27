@@ -23,10 +23,10 @@ export function MatchSummaryModal() {
     <div className="ebt-modal-backdrop">
       <div className="panel" style={{ width: 800, maxWidth: '94vw', padding: 24, textAlign: 'center', border: '2px solid #facc15' }}>
         <EmoteIcon name={isNewRecord ? 'emote_stars' : 'emote_heartBroken'} size={42} />
-        <h1 style={{ margin: '6px 0 2px', color: '#facc15', fontSize: 28 }}>
+        <h1 style={{ margin: '6px 0 2px', color: '#b45309', fontSize: 28 }}>
           KỶ LỤC LEVEL {sum.reachedLevel}
         </h1>
-        <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
+        <div style={{ fontSize: 12, color: '#475569', marginBottom: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
           {isNewRecord && <span className="ebt-badge gold">KỶ LỤC MỚI!</span>}
           <span>Boss đã hạ: <b style={{ color: '#fb7185' }}>{sum.bossesSlain}</b></span>
           <span>Thời gian: {Math.floor(sum.durationSec / 60)}m {sum.durationSec % 60}s</span>
@@ -54,20 +54,20 @@ export function MatchSummaryModal() {
         {/* Active Players Damage Comparison + Final Traits */}
         <div style={{ display: 'grid', gridTemplateColumns: activePlayers.length === 2 ? '1fr 1fr' : '1fr', gap: 12, marginBottom: 14, textAlign: 'left' }}>
           {activePlayers.map((pl, sIdx) => (
-            <div key={sIdx} style={{ padding: 12, borderRadius: 10, background: 'rgba(15,23,42,0.82)', border: `1px solid ${sIdx === 0 ? '#22d3ee' : '#f59e0b'}` }}>
+            <div key={sIdx} style={{ padding: 12, borderRadius: 10, background: 'rgba(255,255,255,0.9)', border: `1.5px solid ${sIdx === 0 ? '#0284c7' : '#d97706'}`, color: '#0f172a' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <b style={{ fontSize: 14, color: sIdx === 0 ? '#22d3ee' : '#f59e0b' }}>{pl.name}</b>
+                <b style={{ fontSize: 14, color: sIdx === 0 ? '#0284c7' : '#b45309' }}>{pl.name}</b>
                 <span style={{ fontWeight: 800, fontSize: 12 }}>{pl.totalDamage.toLocaleString()} DMG</span>
               </div>
-              <div style={{ height: 7, borderRadius: 4, background: 'rgba(2,6,23,0.7)', overflow: 'hidden', margin: '6px 0' }}>
-                <div style={{ height: '100%', width: `${(pl.totalDamage / maxTeamDmg) * 100}%`, background: sIdx === 0 ? '#22d3ee' : '#f59e0b' }} />
+              <div style={{ height: 7, borderRadius: 4, background: 'rgba(15,23,42,0.12)', overflow: 'hidden', margin: '6px 0' }}>
+                <div style={{ height: '100%', width: `${(pl.totalDamage / maxTeamDmg) * 100}%`, background: sIdx === 0 ? '#0284c7' : '#d97706' }} />
               </div>
-              <div style={{ fontSize: 11, color: '#cbd5e1' }}>
+              <div style={{ fontSize: 11, color: '#334155' }}>
                 Thắng {pl.stats.levelsWon} · Chuỗi {pl.stats.maxStreak} · 2★/3★: {pl.stats.evolutions2Star}/{pl.stats.evolutions3Star} · Quà Co-op: {pl.stats.goldGifted}G
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
                 {pl.finalTraits.filter((t) => t.tier > 0).map((t) => (
-                  <span key={t.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10, padding: '2px 5px', borderRadius: 4, background: 'rgba(30,41,59,0.9)', color: ALL_TRAITS[t.id].color }}>
+                  <span key={t.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10, padding: '2px 5px', borderRadius: 4, background: '#e2f2fc', color: '#0f172a', fontWeight: 700 }}>
                     <TraitIcon id={t.id} size={12} /> {t.count}
                   </span>
                 ))}

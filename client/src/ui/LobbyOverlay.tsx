@@ -42,8 +42,8 @@ export function LobbyOverlay() {
       <div className="ebt-modal-backdrop">
         <div className="panel" style={{ padding: 26, textAlign: 'center', maxWidth: 400 }}>
           <EmoteIcon name="emote_stars" size={40} />
-          <h2 style={{ margin: '8px 0 6px', color: '#38bdf8' }}>Cờ Thú Nguyên Tố 3D</h2>
-          <p style={{ margin: 0, color: '#cbd5e1', fontSize: 13 }}>
+          <h2 style={{ margin: '8px 0 6px', color: '#0284c7' }}>Cờ Thú Nguyên Tố 3D</h2>
+          <p style={{ margin: 0, color: '#334155', fontSize: 13 }}>
             {wakeMessage || 'Đang kết nối tới đấu trường Hex...'}
           </p>
         </div>
@@ -52,17 +52,17 @@ export function LobbyOverlay() {
   }
 
   return (
-    <div className="ebt-modal-backdrop" style={{ background: 'rgba(5, 10, 20, 0.54)' }}>
+    <div className="ebt-modal-backdrop" style={{ background: 'rgba(125, 200, 248, 0.28)' }}>
       <div className="panel" style={{ width: 720, maxWidth: '94vw', padding: 22 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <div>
             <h1 style={{ margin: 0, fontSize: 23, display: 'flex', alignItems: 'center', gap: 8 }}>
               <EmoteIcon name="emote_stars" size={26} />
-              <span style={{ color: '#38bdf8' }}>CỜ THÚ</span>
-              <span style={{ color: '#facc15' }}>NGUYÊN TỐ 3D</span>
+              <span style={{ color: '#0284c7' }}>CỜ THÚ</span>
+              <span style={{ color: '#d97706' }}>NGUYÊN TỐ 3D</span>
             </h1>
-            <div style={{ fontSize: 11.5, color: '#94a3b8', marginTop: 3 }}>
-              Co-op Vô Hạn Level • Sàn Lục Giác 8 × 8 • 42 Linh Thú • Cự Thú 2 Slot
+            <div style={{ fontSize: 11.5, color: '#475569', marginTop: 3 }}>
+              Co-op Vô Hạn Level • Sàn Lục Giác 8 × 8 • 42 Linh Thú • Vua Cự Thú 2 Slot
             </div>
           </div>
 
@@ -193,16 +193,16 @@ export function LobbyOverlay() {
                   style={{
                     textAlign: 'left',
                     padding: '6px 8px',
-                    borderColor: isMine ? '#facc15' : isPartner ? '#ef4444' : undefined,
-                    background: isMine ? 'rgba(250,204,21,0.16)' : undefined,
+                    borderColor: isMine ? '#d97706' : isPartner ? '#dc2626' : undefined,
+                    background: isMine ? 'rgba(254,240,138,0.55)' : undefined,
                   }}
                   onClick={() => {
                     AudioManager.playSfx('ui_select');
                     NetClient.send({ type: 'update_profile', avatarId: av.id });
                   }}
                 >
-                  <div style={{ fontSize: 11.5, fontWeight: 700, color: av.color }}>{av.name}</div>
-                  <div style={{ fontSize: 9.5, color: '#94a3b8' }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 800, color: '#0f172a' }}>{av.name}</div>
+                  <div style={{ fontSize: 9.5, color: '#475569' }}>
                     {isPartner ? `Đã chọn (${partner?.name})` : isMine ? 'Đang chọn' : av.style}
                   </div>
                 </button>

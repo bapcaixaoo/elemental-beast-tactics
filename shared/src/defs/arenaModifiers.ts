@@ -128,7 +128,7 @@ export interface AchievementDef {
 
 export const SESSION_ACHIEVEMENTS: AchievementDef[] = [
   { id: 'ach_first_3star', name: 'Đỉnh Cao Tinh Tú', emote: 'emote_stars', desc: 'Lần đầu hợp thể Linh Thú 3★ trong trận.' },
-  { id: 'ach_colossus_king', name: 'Chúa Tể Cự Thú', emote: 'emote_anger', desc: 'Triển khai từ 2 Cự Thú 2 Slot trở lên cùng lúc.' },
+  { id: 'ach_colossus_king', name: 'Chúa Tể Cự Thú', emote: 'emote_anger', desc: 'Triển khai Bạo Chúa T-Rex (Cự Thú 2 Slot duy nhất) ra chiến trường.' },
   { id: 'ach_endless_20', name: 'Bất Khuất Vô Tận', emote: 'emote_star', desc: 'Vượt qua Level 20 trong chế độ Vô Hạn.' },
   { id: 'ach_comeback', name: 'Lật Kèo Sinh Tử', emote: 'emote_heart', desc: 'Vượt qua thêm 3+ Level sau khi HP đội tụt xuống <= 25 HP.' },
   { id: 'ach_win_streak', name: 'Chuỗi Bất Bại', emote: 'emote_exclamations', desc: 'Đạt chuỗi thắng 6 Level liên tiếp.' },

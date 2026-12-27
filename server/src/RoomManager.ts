@@ -278,12 +278,30 @@ export class GameRoom {
       }
       case 'roll_shop': {
         if (!s.rollShop(side)) this.sendTo(side, { type: 'error', message: 'Không đủ vàng để Roll!' });
-        else this.broadcastState();
+        else {
+          const p = s.players[side];
+          this.sendTo(side, {
+            type: 'shop_delta',
+            shop: p.shop.map((sl) => ({ ...sl })),
+            gold: p.gold,
+            interest: s.getInterest(side),
+            freeRolls: p.freeRolls,
+            shopLocked: p.shopLocked,
+          });
+        }
         break;
       }
       case 'toggle_shop_lock': {
         s.toggleShopLock(side);
-        this.broadcastState();
+        const p = s.players[side];
+        this.sendTo(side, {
+          type: 'shop_delta',
+          shop: p.shop.map((sl) => ({ ...sl })),
+          gold: p.gold,
+          interest: s.getInterest(side),
+          freeRolls: p.freeRolls,
+          shopLocked: p.shopLocked,
+        });
         break;
       }
       case 'buy_xp': {

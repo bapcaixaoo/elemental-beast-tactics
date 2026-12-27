@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   ARENA_MODIFIERS,
   AVATAR_DEFS,
@@ -26,7 +27,6 @@ import {
 import { AssetManager, type SpawnedModel } from './AssetManager';
 import { ArenaScene } from './ArenaScene';
 import { Vfx3DEngine } from './Vfx3DEngine';
-import { PortraitCache } from './PortraitCache';
 import { InputController, type InputCallbacks } from './InputController';
 import { useGameStore } from '../store/gameStore';
 import { AudioManager } from '../audio/AudioManager';
@@ -95,6 +95,7 @@ interface FloatingText {
  */
 export class EngineController {
   private renderer: THREE.WebGLRenderer;
+  private envRT: THREE.WebGLRenderTarget;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private arena: ArenaScene;
@@ -144,23 +145,30 @@ export class EngineController {
     this.overlayLayer = overlayLayer;
 
     this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color('#8cd3fa');
     this.camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.5, 180);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
+    this.renderer.toneMappingExposure = 1.32;
     this.renderer.shadowMap.enabled = false;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     container.appendChild(this.renderer.domElement);
 
-    // Share single WebGLRenderer with PortraitCache (ZERO second canvas!)
-    PortraitCache.attachRenderer(this.renderer);
+    // Lightweight PMREM RoomEnvironment so PBR GLBs reflect bright ambient light (never black!)
+    const pmremGen = new THREE.PMREMGenerator(this.renderer);
+    this.envRT = pmremGen.fromScene(new RoomEnvironment(), 0.04);
+    this.scene.environment = this.envRT.texture;
+    pmremGen.dispose();
 
-    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 1.2);
-    const dir = new THREE.DirectionalLight(0xfff7ed, 1.3);
-    dir.position.set(10, 24, 15);
-    this.scene.add(hemi, dir);
+    // Bright 3-point sunlit fantasy light rig
+    const hemi = new THREE.HemisphereLight(0xe6f6ff, 0xebdec4, 1.55);
+    const keyLight = new THREE.DirectionalLight(0xfff7e6, 1.75);
+    keyLight.position.set(8, 22, 18);
+    const fillLight = new THREE.DirectionalLight(0xd4ecff, 0.72);
+    fillLight.position.set(-12, 14, -14);
+    this.scene.add(hemi, keyLight, fillLight);
 
     this.arena = new ArenaScene();
     this.scene.add(this.arena.group);
@@ -174,7 +182,7 @@ export class EngineController {
     shGeo.rotateX(-Math.PI / 2);
     this.shadowMesh = new THREE.InstancedMesh(
       shGeo,
-      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.44, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ color: 0x1e293b, transparent: true, opacity: 0.3, depthWrite: false }),
       48
     );
     this.shadowMesh.frustumCulled = false;
@@ -386,11 +394,6 @@ export class EngineController {
         this.upsertActor(eu.uid, eu.defId, eu.star, 1, 2, false, eu.isBoss, wp.x, wp.z, PREP_YAW_ENEMY, eu.items, false);
       }
       this.pruneActors(desiredBoard, false);
-
-      // Prefetch shop portraits & GLBs smoothly
-      for (const s of me.shop) {
-        if (s.defId && !s.bought) PortraitCache.requestPortrait(s.defId);
-      }
     }
   }
 
@@ -759,16 +762,17 @@ export class EngineController {
         this.shadowMesh.setMatrixAt(shadowIdx++, this.dummy.matrix);
       }
 
-      // Instanced Star Aura (bright silver/cyan for 2★, rotating golden crown ring for 3★!)
-      if (a.star >= 2 && !a.isSummon && auraIdx < 40) {
+      // Instanced Aura: radiant crimson-gold for sole 2-Slot King (dino_trex), silver/cyan for 2★, golden for 3★
+      const isApexKing = a.defId === 'dino_trex' && !a.isSummon;
+      if ((a.star >= 2 || isApexKing) && !a.isSummon && auraIdx < 40) {
         const isThree = a.star === 3;
         this.dummy.position.set(a.x, 0.032, a.z);
-        this.dummy.rotation.set(0, isThree ? this.auraAngle : 0, 0);
-        const pulse = isThree ? 1.05 + Math.sin(now * 0.006 + a.phaseOffset) * 0.08 : 0.9;
-        this.dummy.scale.setScalar(pulse * (a.isBoss ? 1.35 : 1.0));
+        this.dummy.rotation.set(0, isThree || isApexKing ? this.auraAngle : 0, 0);
+        const pulse = isThree || isApexKing ? 1.08 + Math.sin(now * 0.006 + a.phaseOffset) * 0.1 : 0.9;
+        this.dummy.scale.setScalar(pulse * (a.isBoss ? 1.35 : isApexKing ? 1.24 : 1.0));
         this.dummy.updateMatrix();
         this.auraMesh.setMatrixAt(auraIdx, this.dummy.matrix);
-        this.tmpColor.setHex(isThree ? 0xfacc15 : 0x38bdf8);
+        this.tmpColor.setHex(isThree ? 0xfacc15 : isApexKing ? 0xff6b2b : 0x0284c7);
         this.auraMesh.setColorAt(auraIdx, this.tmpColor);
         auraIdx++;
       }
@@ -877,9 +881,6 @@ export class EngineController {
       }
     }
 
-    // Budgeted 1-portrait-per-frame offscreen render (never causes Shop Roll stutter!)
-    PortraitCache.processBudgetedTick();
-
     this.renderer.render(this.scene, this.camera);
   };
 
@@ -887,7 +888,7 @@ export class EngineController {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
     this.input.dispose();
-    PortraitCache.dispose();
+    this.envRT.dispose();
     for (const a of this.actors.values()) {
       if (a.model) AssetManager.releaseBeast(a.model);
       a.overlayEl.remove();

@@ -83,7 +83,7 @@ export function App() {
             <EmoteIcon name={banner.emote} size={22} />
             <span>{banner.title}</span>
           </div>
-          <div style={{ fontSize: 11.5, color: '#e2e8f0', marginTop: 2 }}>{banner.subtitle}</div>
+          <div style={{ fontSize: 11.5, color: '#334155', marginTop: 2 }}>{banner.subtitle}</div>
         </div>
       )}
 
@@ -103,18 +103,14 @@ export function App() {
         if (heldItem && isSigil(heldItem)) {
           const existingSigil = hoveredUnit.unit.items.find((it) => isSigil(it));
           if (existingSigil) {
-            if (existingSigil === heldItem) {
-              combineNotice = { ok: false, text: 'Hai Ấn cùng hệ không thể hợp nhất!', color: '#f87171' };
-            } else {
-              const cid = combineSigils(heldItem, existingSigil);
-              if (cid) {
-                const cdef = ITEM_DEFS[cid];
-                combineNotice = {
-                  ok: true,
-                  text: `SẼ GHÉP: ${cdef.icon} ${cdef.name} (${cdef.statsLabel})`,
-                  color: cdef.color,
-                };
-              }
+            const cid = combineSigils(heldItem, existingSigil);
+            if (cid) {
+              const cdef = ITEM_DEFS[cid];
+              combineNotice = {
+                ok: true,
+                text: `SẼ GHÉP: ${cdef.icon} ${cdef.name} (${cdef.statsLabel})`,
+                color: cdef.color,
+              };
             }
           }
         }
@@ -133,15 +129,15 @@ export function App() {
             }}
           >
             {combineNotice && (
-              <div style={{ marginBottom: 5, padding: '3px 6px', borderRadius: 5, fontSize: 10.5, fontWeight: 800, background: combineNotice.ok ? 'rgba(250,204,21,0.16)' : 'rgba(185,28,28,0.35)', border: `1px solid ${combineNotice.color}`, color: combineNotice.ok ? '#fef08a' : '#fca5a5' }}>
+              <div style={{ marginBottom: 5, padding: '3px 6px', borderRadius: 5, fontSize: 10.5, fontWeight: 800, background: 'rgba(254,240,138,0.55)', border: `1px solid ${combineNotice.color}`, color: '#713f12' }}>
                 {combineNotice.text}
               </div>
             )}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 800, fontSize: 12.5 }}>
-              <span>{def.name} <span style={{ color: '#facc15' }}>{'★'.repeat(hoveredUnit.unit.star)}</span></span>
+              <span>{def.name} <span style={{ color: '#ca8a04' }}>{'★'.repeat(hoveredUnit.unit.star)}</span></span>
               {def.slotCost === 2 && <span className="ebt-badge gold">2 SLOT</span>}
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10.5, color: '#7dd3fc', marginTop: 2 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10.5, color: '#0369a1', marginTop: 2 }}>
               <TraitIcon id={def.origin} size={13} /> {ALL_TRAITS[def.origin].name}
               <TraitIcon id={def.element} size={13} /> {ALL_TRAITS[def.element].name}
               <span>· Tầm {def.range}</span>
@@ -149,7 +145,7 @@ export function App() {
             <div style={{ fontSize: 11, marginTop: 4 }}>
               HP {def.hp[sIdx]} · ATK {def.ad[sIdx]} · Giáp {def.armor}/{def.mr} · TĐ {def.as.toFixed(2)}
             </div>
-            <div style={{ fontSize: 10.5, color: '#fde047', marginTop: 4 }}>
+            <div style={{ fontSize: 10.5, color: '#b45309', marginTop: 4 }}>
               <b>{def.skillName}:</b> {def.skillDesc}
             </div>
             {elemHex && (

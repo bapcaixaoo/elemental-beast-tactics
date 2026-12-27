@@ -119,6 +119,8 @@ class NetClientClass {
       } else if (msg.type === 'state') {
         useGameStore.getState().setRoomState(msg.state);
         this.engine?.syncRoomState(msg.state);
+      } else if (msg.type === 'shop_delta') {
+        useGameStore.getState().applyShopDelta(msg);
       } else if (msg.type === 'combat') {
         this.engine?.syncCombatFrame(msg.frame);
       } else if (msg.type === 'event') {

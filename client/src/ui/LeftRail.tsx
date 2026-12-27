@@ -56,7 +56,7 @@ export function LeftRail() {
               onMouseLeave={() => setHoveredTooltip(null)}
             >
               <TraitIcon id={t.id} size={18} />
-              <span className="cnt" style={{ color: t.tier > 0 ? def.color : '#94a3b8' }}>
+              <span className="cnt" style={{ color: t.tier > 0 ? '#0f172a' : '#475569' }}>
                 {t.count}/{def.thresholds[nextIdx]}
               </span>
             </div>
@@ -71,14 +71,13 @@ export function LeftRail() {
             const def = ITEM_DEFS[itemId];
             const selected = draggingItemIndex === idx;
             const combos = isSigil(itemId)
-              ? me.items
-                  .filter((o, oi) => oi !== idx && isSigil(o) && o !== itemId)
+              ? Array.from(new Set(me.items.filter((o, oi) => oi !== idx && isSigil(o))))
                   .map((o) => {
                     const c = combineSigils(itemId, o);
                     return c ? `+ ${ITEM_DEFS[o].name.replace('Ấn ', '')} → ${ITEM_DEFS[c].name}` : '';
                   })
                   .filter(Boolean)
-                  .slice(0, 3)
+                  .slice(0, 4)
                   .join('\n')
               : def.passive ?? '';
             const tip = `${def.name}\n${def.statsLabel}${combos ? `\n${combos}` : ''}`;
@@ -88,8 +87,8 @@ export function LeftRail() {
                 key={`${itemId}_${idx}`}
                 className="btn ebt-item-btn"
                 style={{
-                  borderColor: selected ? '#facc15' : def.color,
-                  background: selected ? 'rgba(250,204,21,0.22)' : 'rgba(15,23,42,0.9)',
+                  borderColor: selected ? '#eab308' : def.color,
+                  background: selected ? 'rgba(250,204,21,0.38)' : 'rgba(255,255,255,0.9)',
                 }}
                 onClick={() => {
                   setDraggingItemIndex(selected ? null : idx);
@@ -109,8 +108,9 @@ export function LeftRail() {
             <button
               className="btn ebt-item-btn"
               style={{
-                borderColor: draggingRemover ? '#facc15' : '#64748b',
-                background: draggingRemover ? 'rgba(250,204,21,0.22)' : 'rgba(15,23,42,0.9)',
+                borderColor: draggingRemover ? '#eab308' : '#64748b',
+                background: draggingRemover ? 'rgba(250,204,21,0.38)' : 'rgba(255,255,255,0.9)',
+                color: '#0f172a',
               }}
               onClick={() => {
                 setDraggingRemover(!draggingRemover);

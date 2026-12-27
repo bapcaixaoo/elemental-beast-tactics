@@ -100,8 +100,16 @@ class AssetManagerClass {
         const std = m as THREE.MeshStandardMaterial;
         if (std.map) std.map.colorSpace = THREE.SRGBColorSpace;
         if (std.emissiveMap) std.emissiveMap.colorSpace = THREE.SRGBColorSpace;
-        if (typeof std.metalness === 'number' && std.metalness > 0.8) std.metalness = 0.25;
-        if (typeof std.roughness === 'number' && std.roughness < 0.15) std.roughness = 0.55;
+        if (typeof std.envMapIntensity === 'number') std.envMapIntensity = 1.15;
+        if (typeof std.metalness === 'number') std.metalness = Math.min(std.metalness, 0.22);
+        if (typeof std.roughness === 'number') std.roughness = Math.max(std.roughness, 0.45);
+        if (!std.map && std.color) {
+          const lum = 0.299 * std.color.r + 0.587 * std.color.g + 0.114 * std.color.b;
+          if (lum < 0.16) {
+            std.color.lerp(new THREE.Color(0x94a3b8), 0.32);
+          }
+        }
+        std.needsUpdate = true;
       }
     });
   }

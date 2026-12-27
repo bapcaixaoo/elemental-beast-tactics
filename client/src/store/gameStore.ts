@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { DamageMeterEntry, OwnedUnit, RoomStateSnapshot } from '@ebt/shared';
+import type { DamageMeterEntry, OwnedUnit, RoomStateSnapshot, ShopSlot } from '@ebt/shared';
 
 export type ConnStatus = 'connecting' | 'waking' | 'connected' | 'disconnected' | 'error';
 export type CodexTab = 'beasts' | 'traits' | 'items' | 'rules';
@@ -49,6 +49,13 @@ interface GameStore {
   combatOvertime: boolean;
   damageMeter: DamageMeterEntry[];
 
+  // Dedicated flat shop slice (updated by shop_delta so pressing Roll D never re-renders unrelated UI or 3D!)
+  myShop: ShopSlot[];
+  myGold: number;
+  myInterest: number;
+  myFreeRolls: number;
+  myShopLocked: boolean;
+
   // UI interactions
   draggingItemIndex: number | null;
   draggingRemover: boolean;
@@ -64,6 +71,7 @@ interface GameStore {
 
   setConnStatus: (s: ConnStatus, wakeMessage?: string) => void;
   setRoomState: (s: RoomStateSnapshot | null) => void;
+  applyShopDelta: (d: { shop: ShopSlot[]; gold: number; interest: number; freeRolls: number; shopLocked: boolean }) => void;
   showError: (msg: string) => void;
   setCombatHud: (clock: number, overtime: boolean, damageMeter?: DamageMeterEntry[]) => void;
   setDraggingItemIndex: (idx: number | null) => void;
@@ -92,6 +100,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
   combatOvertime: false,
   damageMeter: [],
 
+  myShop: [],
+  myGold: 0,
+  myInterest: 0,
+  myFreeRolls: 0,
+  myShopLocked: false,
+
   draggingItemIndex: null,
   draggingRemover: false,
   selectedUnitUid: null,
@@ -106,11 +120,31 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   setConnStatus: (connStatus, wakeMessage = '') => set({ connStatus, wakeMessage }),
   setRoomState: (roomState) => {
-    set({ roomState });
-    if (roomState && roomState.level > get().highScore && roomState.phase === 'game_over') {
-      get().updateHighScore(roomState.level);
+    if (roomState) {
+      const me = roomState.players[roomState.mySide];
+      set({
+        roomState,
+        myShop: me.shop,
+        myGold: me.gold,
+        myInterest: me.interest,
+        myFreeRolls: me.freeRolls,
+        myShopLocked: me.shopLocked,
+      });
+      if (roomState.level > get().highScore && roomState.phase === 'game_over') {
+        get().updateHighScore(roomState.level);
+      }
+    } else {
+      set({ roomState: null, myShop: [], myGold: 0, myInterest: 0, myFreeRolls: 0, myShopLocked: false });
     }
   },
+  applyShopDelta: (d) =>
+    set({
+      myShop: d.shop,
+      myGold: d.gold,
+      myInterest: d.interest,
+      myFreeRolls: d.freeRolls,
+      myShopLocked: d.shopLocked,
+    }),
   showError: (msg) => {
     if (toastTimer) clearTimeout(toastTimer);
     set({ toastError: msg });

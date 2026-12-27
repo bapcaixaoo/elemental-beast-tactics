@@ -65,7 +65,7 @@ export function RightRail() {
             <EmoteIcon name="emote_bars" size={14} />
             <span>DMG</span>
           </span>
-          <span style={{ fontSize: 10, color: '#94a3b8' }}>{showDamageMeter ? '−' : '+'}</span>
+          <span style={{ fontSize: 10, color: '#475569' }}>{showDamageMeter ? '−' : '+'}</span>
         </button>
 
         {showDamageMeter && (
@@ -73,14 +73,14 @@ export function RightRail() {
             {damageMeter.slice(0, 6).map((d) => {
               const total = d.physical + d.magic + d.trueDmg;
               const bName = BEAST_DEFS[d.defId]?.name ?? d.defId;
-              const barColor = d.team === 1 ? '#f43f5e' : d.ownerSide === 1 ? '#f59e0b' : '#22d3ee';
+              const barColor = d.team === 1 ? '#e11d48' : d.ownerSide === 1 ? '#d97706' : '#0284c7';
               return (
                 <div key={d.uid} className="ebt-meter-row">
                   <div className="ebt-meter-labels">
                     <span className="name" style={{ color: barColor }}>
                       {bName}
                     </span>
-                    <span>{total}</span>
+                    <span style={{ color: '#0f172a', fontWeight: 700 }}>{total}</span>
                   </div>
                   <div className="ebt-meter-track">
                     <div

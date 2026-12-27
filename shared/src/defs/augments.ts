@@ -84,7 +84,7 @@ export const AUGMENT_DEFS: Record<AugmentId, AugmentDef> = {
     name: 'Bản Năng Cự Thú',
     emote: 'emote_anger',
     color: '#fbbf24',
-    desc: 'Mọi Cự Thú 2 Slot nhận +22% MaxHP, +18% STVL & giảm 15% Mana tối đa.',
+    desc: 'Cự Thú 2 Slot (Bạo Chúa T-Rex) và các tướng 5G nhận +22% MaxHP, +18% STVL & giảm 15% Mana tối đa.',
   },
   aug_g_evolution: {
     id: 'aug_g_evolution',

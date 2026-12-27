@@ -48,11 +48,11 @@ export class ArenaScene {
 
   private dummy = new THREE.Object3D();
   private tmpColor = new THREE.Color();
-  private darkSlate = new THREE.Color('#0f172a');
-  private targetTopColor = new THREE.Color('#0f1d3a');
-  private targetHorizonColor = new THREE.Color('#38bdf8');
-  private curTopColor = new THREE.Color('#0f172a');
-  private curHorizonColor = new THREE.Color('#1e3a5f');
+  private brightMix = new THREE.Color('#ffffff');
+  private targetTopColor = new THREE.Color('#4ba8f5');
+  private targetHorizonColor = new THREE.Color('#dff4ff');
+  private curTopColor = new THREE.Color('#4ba8f5');
+  private curHorizonColor = new THREE.Color('#dff4ff');
   private lastMode: GameMode = 'solo';
   private lastPhase = 'lobby';
   private elementalHexes: ElementalHexTile[] = [];
@@ -66,7 +66,7 @@ export class ArenaScene {
       uniforms: {
         uTop: { value: this.curTopColor },
         uHorizon: { value: this.curHorizonColor },
-        uBottom: { value: new THREE.Color('#050912') },
+        uBottom: { value: new THREE.Color('#b8e0d2') },
       },
       vertexShader: `
         varying vec3 vPos;
@@ -114,18 +114,18 @@ export class ArenaScene {
     this.motes = new THREE.Points(moteGeo, moteMat);
     this.group.add(this.motes);
 
-    // 3. Floating Island Base Slab
+    // 3. Bright Sunlit Travertine Island Base Slab
     const slab = new THREE.Mesh(
       new THREE.BoxGeometry(16.6, 1.1, 14.8),
-      new THREE.MeshStandardMaterial({ color: 0x101a2c, roughness: 0.9, metalness: 0.08 })
+      new THREE.MeshStandardMaterial({ color: 0xd8ceb8, roughness: 0.78, metalness: 0.04 })
     );
     slab.position.set(0, -0.68, 0.95);
     this.group.add(slab);
 
     // Horizontal Midline Divider (Enemy Upper -Z vs Ally Lower +Z)
     const midLine = new THREE.Mesh(
-      new THREE.PlaneGeometry(13.8, 0.1),
-      new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.72, depthWrite: false })
+      new THREE.PlaneGeometry(13.8, 0.12),
+      new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.88, depthWrite: false })
     );
     midLine.rotation.x = -Math.PI / 2;
     midLine.position.set(0, 0.025, 0);
@@ -133,19 +133,19 @@ export class ArenaScene {
 
     // Co-op Prep-only vertical divider between P1 (col 0..3) and P2 (col 4..7) on lower half
     this.prepDividerMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
+      color: 0x0284c7,
       transparent: true,
       opacity: 0,
       depthWrite: false,
     });
-    const prepDiv = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 5.5), this.prepDividerMat);
+    const prepDiv = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 5.5), this.prepDividerMat);
     prepDiv.rotation.x = -Math.PI / 2;
     prepDiv.position.set(0, 0.03, 2.85);
     this.group.add(prepDiv);
 
     // 4. Single InstancedMesh for ALL 64 Pointy-Top Hex Tiles (1 draw call!)
     const hexGeo = new THREE.CylinderGeometry(HEX_RADIUS * 0.94, HEX_RADIUS * 0.97, 0.16, 6);
-    const hexMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.68, metalness: 0.1 });
+    const hexMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0.04 });
     this.hexTiles = new THREE.InstancedMesh(hexGeo, hexMat, HEX_COLS * HEX_ROWS);
     let idx = 0;
     for (let row = 0; row < HEX_ROWS; row++) {
@@ -161,9 +161,9 @@ export class ArenaScene {
     this.hexTiles.instanceMatrix.needsUpdate = true;
     this.group.add(this.hexTiles);
 
-    // 5. Single InstancedMesh for 12-Slot Bench row beneath row 7
+    // 5. Single InstancedMesh for 12-Slot Bright Stone Bench row beneath row 7
     const benchGeo = new THREE.BoxGeometry(BENCH_STEP - 0.1, 0.14, 1.16);
-    const benchMat = new THREE.MeshStandardMaterial({ color: 0x16263d, roughness: 0.72, metalness: 0.08 });
+    const benchMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65, metalness: 0.04 });
     this.benchTiles = new THREE.InstancedMesh(benchGeo, benchMat, BENCH_SIZE);
     for (let i = 0; i < BENCH_SIZE; i++) {
       const bp = benchToWorld(i);
@@ -172,17 +172,17 @@ export class ArenaScene {
       this.dummy.scale.set(1, 1, 1);
       this.dummy.updateMatrix();
       this.benchTiles.setMatrixAt(i, this.dummy.matrix);
-      this.tmpColor.set(i % 2 === 0 ? '#18324b' : '#12263a');
+      this.tmpColor.set(i % 2 === 0 ? '#e2eff8' : '#cedfec');
       this.benchTiles.setColorAt(i, this.tmpColor);
     }
     this.benchTiles.instanceMatrix.needsUpdate = true;
     if (this.benchTiles.instanceColor) this.benchTiles.instanceColor.needsUpdate = true;
     this.group.add(this.benchTiles);
 
-    // Subtle bench backing bar
+    // Bright stone bench backing bar
     const benchBack = new THREE.Mesh(
       new THREE.BoxGeometry(BENCH_SIZE * BENCH_STEP + 0.5, 0.08, 1.48),
-      new THREE.MeshBasicMaterial({ color: 0x0b1526 })
+      new THREE.MeshBasicMaterial({ color: 0xbccad8 })
     );
     benchBack.position.set(0, -0.14, BENCH_Z);
     this.group.add(benchBack);
@@ -330,16 +330,16 @@ export class ArenaScene {
         const checker = (col + row) % 2 === 0;
         const eHex = elementalHexes.find((h) => h.col === col && h.row === row);
         if (eHex) {
-          this.tmpColor.set(ELEMENTAL_HEX_DEFS[eHex.kind].color).lerp(this.darkSlate, 0.35);
+          this.tmpColor.set(ELEMENTAL_HEX_DEFS[eHex.kind].color).lerp(this.brightMix, 0.26);
         } else if (row <= 3) {
-          // Upper enemy half
-          this.tmpColor.set(checker ? '#331c24' : '#26141b');
+          // Upper enemy half: bright pale marble & soft coral
+          this.tmpColor.set(checker ? '#f2e7e1' : '#e4d2ca');
         } else if (mode === 'coop' && phase === 'prep' && col >= 4) {
-          // Lower-right P2 prep half (warm amber)
-          this.tmpColor.set(checker ? '#3d2c1b' : '#2e2114');
+          // Lower-right P2 prep half: bright butter-cream
+          this.tmpColor.set(checker ? '#fceab8' : '#f5da94');
         } else {
-          // Lower ally half (cool sapphire/cyan)
-          this.tmpColor.set(checker ? '#18344c' : '#12273a');
+          // Lower ally half: bright aqua-mint
+          this.tmpColor.set(checker ? '#b8eef5' : '#9de2ec');
         }
         this.hexTiles.setColorAt(idx++, this.tmpColor);
       }
@@ -365,34 +365,37 @@ export class ArenaScene {
   }
 
   public setAtmosphere(level: number, isBossLevel: boolean, isLowHp: boolean, modifierTint?: string): void {
+    void modifierTint;
     if (isLowHp) {
-      this.targetTopColor.set('#2b0914');
-      this.targetHorizonColor.set('#b91c1c');
-      this.moteColor.setHex(0xf97316);
-    } else if (isBossLevel) {
-      this.targetTopColor.set('#240a1d');
-      this.targetHorizonColor.set('#be123c');
+      // Bright warm sunset-coral warning (NEVER dark black!)
+      this.targetTopColor.set('#f97316');
+      this.targetHorizonColor.set('#ffe4d6');
       this.moteColor.setHex(0xfb7185);
-    } else if (level <= 5) {
-      // Era 1: Dawn Glade
-      this.targetTopColor.set('#0f2744');
-      this.targetHorizonColor.set(modifierTint ?? '#38bdf8');
-      this.moteColor.setHex(0x7dd3fc);
-    } else if (level <= 10) {
-      // Era 2: Sunlit Highland
-      this.targetTopColor.set('#142544');
-      this.targetHorizonColor.set('#d97706');
+    } else if (isBossLevel) {
+      // Vibrant sunlit rose-violet daylight
+      this.targetTopColor.set('#8b5cf6');
+      this.targetHorizonColor.set('#ffd6e7');
       this.moteColor.setHex(0xfde047);
-    } else if (level <= 15) {
-      // Era 3: Crimson Dusk
-      this.targetTopColor.set('#1f1235');
-      this.targetHorizonColor.set('#e11d48');
-      this.moteColor.setHex(0xfb923c);
+    } else if (level <= 9) {
+      // Era 1: Dawn Glade (Đồng Cỏ Bình Minh)
+      this.targetTopColor.set('#4ba8f5');
+      this.targetHorizonColor.set('#dff4ff');
+      this.moteColor.setHex(0xffffff);
+    } else if (level <= 19) {
+      // Era 2: Golden Highland (Cao Nguyên Nắng Vàng)
+      this.targetTopColor.set('#38bdf8');
+      this.targetHorizonColor.set('#fef3c7');
+      this.moteColor.setHex(0xfde047);
+    } else if (level <= 29) {
+      // Era 3: Bright Sunset (Hoàng Hôn Cam Sáng)
+      this.targetTopColor.set('#fb923c');
+      this.targetHorizonColor.set('#ffedd5');
+      this.moteColor.setHex(0xfef08a);
     } else {
-      // Era 4: Astral Endless Night
-      this.targetTopColor.set('#090d24');
-      this.targetHorizonColor.set('#6d28d9');
-      this.moteColor.setHex(0xc084fc);
+      // Era 4: Bright Aurora (Cực Quang Xanh Sáng)
+      this.targetTopColor.set('#0ea5e9');
+      this.targetHorizonColor.set('#ccfbf1');
+      this.moteColor.setHex(0x67e8f9);
     }
     (this.motes.material as THREE.PointsMaterial).color.copy(this.moteColor);
   }
