@@ -3,7 +3,7 @@ import { BEAST_DEFS, COMBAT_MAX_SEC, FINAL_BOSS_LEVEL, LOW_HP_WARNING, MYTHIC_MO
 import { useGameStore } from '../store/gameStore';
 import { NetClient } from '../net/NetClient';
 import { AudioManager } from '../audio/AudioManager';
-import { EmoteIcon } from './EmoteIcon';
+import { GameIcon } from './components/GameIcon';
 
 const BOSS_MILESTONES = [5, 10, 15, 20, FINAL_BOSS_LEVEL] as const;
 
@@ -57,7 +57,7 @@ export function TopBar() {
       {/* Left: Team HP + P1/P2 compact slot chips */}
       <div className="ebt-topbar-group">
         <div className={`ebt-hp-pill ${isLowHp ? 'low' : ''}`} title="HP Chung Của Đội (Chơi tới 0 HP)">
-          <EmoteIcon name={isLowHp ? 'emote_heartBroken' : 'emote_heart'} size={16} />
+          <GameIcon name={isLowHp ? 'ui_heart_broken' : 'ui_heart'} size={16} />
           <span>{st.teamHp}</span>
         </div>
 
@@ -83,7 +83,7 @@ export function TopBar() {
       {/* Center: Level + Boss Milestone Road (5/10/15/20/25) + Timer + Ready */}
       <div className="ebt-topbar-group">
         <div className={`ebt-level-pill ${st.isFinalBoss ? 'final-boss' : st.isBossLevel ? 'boss' : ''} ${combatOvertime ? 'ot' : ''}`}>
-          {(st.isBossLevel || st.isFinalBoss) && <EmoteIcon name={st.isFinalBoss ? 'emote_exclamations' : 'emote_alert'} size={14} />}
+          {(st.isBossLevel || st.isFinalBoss) && <GameIcon name={st.isFinalBoss ? 'ui_crown' : 'ui_alert'} size={15} tint={st.isFinalBoss ? '#be123c' : undefined} />}
           <span className="lv-text">
             {st.isFinalBoss
               ? `VÒNG CUỐI • LV.${st.level}`
@@ -92,7 +92,10 @@ export function TopBar() {
                 : `LEVEL ${st.level}${st.isBossLevel ? ' • BOSS' : ''}`}
           </span>
           <span className="ph-text">{phaseLabel}</span>
-          <span className="tm-text">{secLeft}s</span>
+          <span className="tm-text" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+            <GameIcon name="ui_timer" size={13} />
+            {secLeft}s
+          </span>
         </div>
 
         {/* Compact Road-to-Lv.25 Boss Milestone Pips */}
@@ -104,8 +107,10 @@ export function TopBar() {
               <span
                 key={ms}
                 className={`ebt-ms-pip ${cleared ? 'done' : ''} ${current ? 'now' : ''} ${ms === FINAL_BOSS_LEVEL ? 'final' : ''}`}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}
               >
-                {ms === FINAL_BOSS_LEVEL ? `👑${ms}` : ms}
+                {ms === FINAL_BOSS_LEVEL && <GameIcon name="ui_crown" size={11} tint="#b45309" />}
+                <span>{ms}</span>
               </span>
             );
           })}
@@ -115,13 +120,14 @@ export function TopBar() {
         {st.phase === 'prep' && (
           <button
             className={`btn ${me.ready ? 'btn-ready-on' : 'btn-gold'}`}
-            style={{ padding: '4px 12px', fontSize: 12 }}
+            style={{ padding: '4px 12px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}
             onClick={() => {
               AudioManager.playSfx('ui_confirm');
               NetClient.send({ type: 'toggle_ready' });
             }}
           >
-            {me.ready ? 'Đã Sẵn Sàng' : 'Chiến [Space]'}
+            <GameIcon name="ui_ready" size={13} invert={me.ready} />
+            <span>{me.ready ? 'Đã Sẵn Sàng' : 'Chiến [Space]'}</span>
           </button>
         )}
       </div>
@@ -142,7 +148,7 @@ export function TopBar() {
                   AudioManager.playSfx('sfx_gold');
                 }}
               >
-                <EmoteIcon name="emote_cash" size={13} />
+                <GameIcon name="ui_gold" size={14} />
                 +{amt}G
               </button>
             ))}
@@ -157,7 +163,7 @@ export function TopBar() {
             AudioManager.playSfx('ui_select');
           }}
         >
-          <EmoteIcon name="emote_exclamation" size={15} />
+          <GameIcon name="ui_ping" size={15} />
           <span className="key-mini">Q</span>
         </button>
 
@@ -172,12 +178,12 @@ export function TopBar() {
             for (const ms of unlocks?.monsters ?? []) {
               const name = BEAST_DEFS[ms.id]?.name ?? ms.id;
               if (ms.unlocked) {
-                lines.push(`★ ${name}: ĐÃ MỞ KHÓA (9 bản sao trong Shop Bậc 5)`);
+                lines.push(`[ĐÃ MỞ] ${name}: ĐÃ MỞ KHÓA (9 bản sao trong Shop Bậc 5)`);
               } else {
                 const prog = ms.checks
-                  .map((c) => `${c.done ? '✓' : '○'} ${c.label}: ${c.current}/${c.target}`)
+                  .map((c) => `${c.done ? '[X]' : '[ ]'} ${c.label}: ${c.current}/${c.target}`)
                   .join(' · ');
-                lines.push(`🔒 ${name}: ${prog}`);
+                lines.push(`[KHÓA] ${name}: ${prog}`);
               }
             }
             lines.push('Click để xem chi tiết trong Bách Khoa.');
@@ -200,7 +206,7 @@ export function TopBar() {
               }
               onMouseLeave={() => setHoveredTooltip(null)}
             >
-              <EmoteIcon name={unlockedCount > 0 ? 'emote_stars' : 'emote_question'} size={15} />
+              <GameIcon name={unlockedCount > 0 ? 'ui_unlock' : 'ui_lock'} size={14} invert={unlockedCount > 0} />
               <span style={{ fontSize: 11, fontWeight: 900 }}>
                 9G ({unlockedCount}/{totalCount})
               </span>
@@ -216,7 +222,7 @@ export function TopBar() {
             AudioManager.playSfx(codexOpen ? 'ui_close' : 'ui_open');
           }}
         >
-          <EmoteIcon name="emote_idea" size={16} />
+          <GameIcon name="ui_book" size={16} tint="#0284c7" />
           <span className="key-mini">B</span>
         </button>
 
@@ -228,7 +234,7 @@ export function TopBar() {
             AudioManager.applyVolumes();
           }}
         >
-          <EmoteIcon name={audioMuted ? 'emote_cross' : 'emote_music'} size={16} />
+          <GameIcon name={audioMuted ? 'ui_audio_off' : 'ui_audio_on'} size={15} />
         </button>
 
         <button
@@ -239,7 +245,8 @@ export function TopBar() {
             else void document.exitFullscreen?.();
           }}
         >
-          <span style={{ fontSize: 13, fontWeight: 800 }}>[F]</span>
+          <GameIcon name="ui_fullscreen" size={14} />
+          <span className="key-mini">F</span>
         </button>
       </div>
     </div>

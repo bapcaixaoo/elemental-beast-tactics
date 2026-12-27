@@ -54,7 +54,7 @@ export function createApp(roomManager: RoomManager) {
         fallthrough: true,
         setHeaders: (res, filePath) => {
           const normalized = filePath.replace(/\\/g, '/');
-          if (/\/assets\/(models|vfx|audio|emotes|ui)\//.test(normalized)) {
+          if (/\/assets\/(models|vfx|audio|ui)\//.test(normalized)) {
             res.setHeader('Cache-Control', 'public, max-age=86400');
           } else {
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');

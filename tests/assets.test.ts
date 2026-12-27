@@ -2,7 +2,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { AVATAR_DEFS, BEAST_LIST, PVE_MONSTER_DEFS, SUMMON_DEFS } from '@ebt/shared';
+import {
+  ALL_ELEMENTS,
+  ALL_ICON_KEYS,
+  ALL_ORIGINS,
+  ALL_TRAITS,
+  ARENA_MODIFIERS,
+  AUGMENT_DEFS,
+  AVATAR_DEFS,
+  BEAST_LIST,
+  COMBINED_ITEM_IDS,
+  ICON_DEFS,
+  ITEM_DEFS,
+  PVE_MONSTER_DEFS,
+  QUICK_EMOTE_KEYS,
+  SESSION_ACHIEVEMENTS,
+  SIGIL_IDS,
+  SUMMON_DEFS,
+} from '@ebt/shared';
 
 const ROOT = path.resolve(__dirname, '..');
 const PUBLIC_ASSETS = path.join(ROOT, 'client/public/assets');
@@ -15,18 +32,124 @@ function hasGlbMagic(filePath: string): boolean {
   return buf.toString('ascii') === 'glTF';
 }
 
-describe('Asset Integrity, 30 Kenney Emotes, Compression & Render Free Compliance', () => {
-  it('has all 30/30 kenney_emotes-pack Style 2 PNG files in client/public/assets/ui/emotes/', () => {
-    const emotesDir = path.join(PUBLIC_ASSETS, 'ui/emotes');
-    expect(fs.existsSync(emotesDir)).toBe(true);
-    const pngs = fs.readdirSync(emotesDir).filter((f) => f.endsWith('.png'));
-    expect(pngs.length).toBe(30);
-    for (const f of pngs) {
-      expect(fs.statSync(path.join(emotesDir, f)).size).toBeGreaterThan(0);
+function hasPngMagic(filePath: string): boolean {
+  const fd = fs.openSync(filePath, 'r');
+  const buf = Buffer.alloc(4);
+  fs.readSync(fd, buf, 0, 4, 0);
+  fs.closeSync(fd);
+  return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+}
+
+describe('Asset Integrity, Kenney 2D Icons, 0% Emoji/SVG Audit, Compression & Render Free Compliance', () => {
+  it('replaces all legacy icons/emotes with 100% valid kenney_2D_raw PNGs under client/public/assets/ui/kenney2d/ with zero duplicates or orphans', () => {
+    // Legacy folders & old components must be completely removed
+    expect(fs.existsSync(path.join(PUBLIC_ASSETS, 'ui/emotes'))).toBe(false);
+    expect(fs.existsSync(path.join(ROOT, 'client/src/ui/TraitIcon.tsx'))).toBe(false);
+    expect(fs.existsSync(path.join(ROOT, 'client/src/ui/EmoteIcon.tsx'))).toBe(false);
+
+    const kenney2dRoot = path.join(PUBLIC_ASSETS, 'ui/kenney2d');
+    const manifestPath = path.join(kenney2dRoot, 'icons-manifest.json');
+    expect(fs.existsSync(manifestPath)).toBe(true);
+
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
+      count: number;
+      totalBytes: number;
+      icons: Record<string, { category: string; file: string; path: string; source: string; tone: string }>;
+    };
+
+    expect(manifest.count).toBe(ALL_ICON_KEYS.length);
+    expect(Object.keys(manifest.icons).sort()).toEqual([...ALL_ICON_KEYS].sort());
+
+    const expectedPaths = new Set<string>();
+    for (const key of ALL_ICON_KEYS) {
+      const def = ICON_DEFS[key];
+      const mEntry = manifest.icons[key];
+      expect(mEntry, `Missing manifest entry for ${key}`).toBeDefined();
+      expect(mEntry.path).toBe(def.path);
+      expect(mEntry.source).toBe(def.source);
+
+      const absPath = path.join(ROOT, 'client/public', def.path);
+      expect(fs.existsSync(absPath), `Missing PNG for ${key}: ${def.path}`).toBe(true);
+      expect(fs.statSync(absPath).size, `Empty PNG for ${key}`).toBeGreaterThan(0);
+      expect(hasPngMagic(absPath), `Invalid PNG magic header for ${key}`).toBe(true);
+      expectedPaths.add(path.normalize(absPath));
     }
-    for (const required of ['emote_cash.png', 'emote_heart.png', 'emote_heartBroken.png', 'emote_star.png', 'emote_stars.png', 'emote_idea.png', 'emote_alert.png', 'emote_music.png', 'emote_bars.png', 'emote_cross.png']) {
-      expect(pngs).toContain(required);
+
+    // Verify all 13 traits (7 origins + 6 elements) have unique, valid PNGs
+    const traitPaths = new Set<string>();
+    for (const tid of [...ALL_ORIGINS, ...ALL_ELEMENTS]) {
+      const tdef = ALL_TRAITS[tid];
+      expect(tdef.icon in ICON_DEFS, `Trait ${tid} has invalid icon key ${tdef.icon}`).toBe(true);
+      const p = ICON_DEFS[tdef.icon].path;
+      expect(traitPaths.has(p), `Duplicate trait icon path: ${p} (${tid})`).toBe(false);
+      traitPaths.add(p);
     }
+    expect(traitPaths.size).toBe(13);
+
+    // Verify all 27 items (6 base + 21 combined) have unique, valid PNGs and do not collide with trait icons
+    const itemPaths = new Set<string>();
+    for (const iid of [...SIGIL_IDS, ...COMBINED_ITEM_IDS]) {
+      const idef = ITEM_DEFS[iid];
+      expect(idef.icon in ICON_DEFS, `Item ${iid} has invalid icon key ${idef.icon}`).toBe(true);
+      const p = ICON_DEFS[idef.icon].path;
+      expect(itemPaths.has(p), `Duplicate item icon path: ${p} (${iid})`).toBe(false);
+      expect(traitPaths.has(p), `Item ${iid} collides with trait icon ${p}`).toBe(false);
+      itemPaths.add(p);
+    }
+    expect(itemPaths.size).toBe(27);
+
+    // Verify all Augments, Arena Modifiers, Achievements, and Quick Emotes resolve cleanly
+    for (const a of Object.values(AUGMENT_DEFS)) {
+      expect(a.icon in ICON_DEFS, `Augment ${a.id} invalid icon ${a.icon}`).toBe(true);
+    }
+    for (const m of Object.values(ARENA_MODIFIERS)) {
+      expect(m.icon in ICON_DEFS, `Modifier ${m.id} invalid icon ${m.icon}`).toBe(true);
+    }
+    for (const ach of SESSION_ACHIEVEMENTS) {
+      expect(ach.icon in ICON_DEFS, `Achievement ${ach.id} invalid icon ${ach.icon}`).toBe(true);
+    }
+    expect(QUICK_EMOTE_KEYS.length).toBe(6);
+    for (const ek of QUICK_EMOTE_KEYS) {
+      expect(ek in ICON_DEFS, `Quick emote invalid icon ${ek}`).toBe(true);
+    }
+
+    // Verify zero orphan PNGs inside client/public/assets/ui/kenney2d/
+    const actualPngs: string[] = [];
+    for (const cat of ['traits', 'items', 'ui']) {
+      const catDir = path.join(kenney2dRoot, cat);
+      expect(fs.existsSync(catDir), `Missing category dir ${cat}`).toBe(true);
+      for (const f of fs.readdirSync(catDir)) {
+        if (f.endsWith('.png')) actualPngs.push(path.normalize(path.join(catDir, f)));
+      }
+    }
+    expect(actualPngs.length).toBe(expectedPaths.size);
+    for (const ap of actualPngs) {
+      expect(expectedPaths.has(ap), `Orphan PNG in kenney2d: ${ap}`).toBe(true);
+    }
+  });
+
+  it('guarantees 0 Unicode emojis across shared/src, server/src, client/src & client/index.html, and 0 inline <svg icons in client/src', () => {
+    const emojiRx = /\p{Extended_Pictographic}/gu;
+    const svgRx = /<svg\b/i;
+    const scanDir = (dir: string, checkSvg: boolean) => {
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, ent.name);
+        if (ent.isDirectory()) scanDir(full, checkSvg);
+        else if (/\.(ts|tsx|css|html)$/.test(ent.name)) {
+          const txt = fs.readFileSync(full, 'utf8');
+          const matches = txt.match(emojiRx);
+          expect(matches, `Found Unicode emoji(s) ${JSON.stringify(matches)} in ${full}`).toBeNull();
+          if (checkSvg) {
+            expect(svgRx.test(txt), `Found inline <svg> in ${full}`).toBe(false);
+          }
+        }
+      }
+    };
+    scanDir(path.join(ROOT, 'shared/src'), false);
+    scanDir(path.join(ROOT, 'server/src'), false);
+    scanDir(path.join(ROOT, 'client/src'), true);
+    const indexHtml = fs.readFileSync(path.join(ROOT, 'client/index.html'), 'utf8');
+    expect(indexHtml.match(emojiRx), 'Found emoji in client/index.html').toBeNull();
   });
 
   it('has all 48/48 pre-baked high-contrast WebP portraits in client/public/assets/ui/portraits/', () => {

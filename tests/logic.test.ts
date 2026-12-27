@@ -3,6 +3,7 @@ import {
   ALL_ARENA_MODIFIER_IDS,
   ALL_ELEMENTS,
   ALL_ORIGINS,
+  ALL_TRAITS,
   AUGMENT_DEFS,
   BEASTS_BY_COST,
   BEASTS_BY_DAMAGE_TYPE,
@@ -19,6 +20,7 @@ import {
   FINAL_BOSS_LEVEL,
   HEX_COLS,
   HEX_ROWS,
+  ICON_DEFS,
   ITEM_DEFS,
   MAX_LEVEL,
   MYTHIC_MONSTER_IDS,
@@ -1155,6 +1157,19 @@ describe('Item Fusion Matrix, 3★ Spike, Gentle HP Loss, Section 8 Features & S
     expect(ALL_ORIGINS.length).toBe(7);
     expect(ALL_ELEMENTS.length).toBe(6);
     expect(ITEM_DEFS['item_frostfire_blades'].isCombined).toBe(true);
+
+    for (const tid of [...ALL_ORIGINS, ...ALL_ELEMENTS]) {
+      const td = ALL_TRAITS[tid];
+      expect(td.name.trim().length).toBeGreaterThan(0);
+      expect(td.shortName.trim().length).toBeGreaterThan(0);
+      expect(td.icon in ICON_DEFS).toBe(true);
+    }
+    for (const iid of [...SIGIL_IDS, ...COMBINED_ITEM_IDS]) {
+      const id = ITEM_DEFS[iid];
+      expect(id.name.trim().length).toBeGreaterThan(0);
+      expect(id.shortName.trim().length).toBeGreaterThan(0);
+      expect(id.icon in ICON_DEFS).toBe(true);
+    }
   });
 
   it('RoomManager enforces 20-room cap, GC cleanup, and healthy /healthz payload with activeTimers', () => {

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { getModelFacingOffsetY } from '@ebt/shared';
+import { getIconPath, getModelFacingOffsetY, type IconKey } from '@ebt/shared';
 
 interface CacheEntry {
   url: string;
@@ -29,6 +29,8 @@ class AssetManagerClass {
   private cache = new Map<string, CacheEntry>();
   private loading = new Map<string, Promise<GLTF>>();
   private kenneyCache = new Map<string, GLTF>();
+  private iconTexLoader = new THREE.TextureLoader();
+  private iconTexCache = new Map<string, THREE.Texture>();
 
   constructor() {
     this.loader = new GLTFLoader();
@@ -248,6 +250,21 @@ class AssetManagerClass {
     }
   }
 
+  public loadIconTexture(iconKey: IconKey): THREE.Texture {
+    const url = getIconPath(iconKey);
+    const cached = this.iconTexCache.get(url);
+    if (cached) return cached;
+    const tex = this.iconTexLoader.load(url);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    this.iconTexCache.set(url, tex);
+    return tex;
+  }
+
   public disposeAll(): void {
     for (const entry of this.cache.values()) {
       this.disposeObject(entry.gltf.scene);
@@ -258,6 +275,10 @@ class AssetManagerClass {
       this.disposeObject(gltf.scene);
     }
     this.kenneyCache.clear();
+    for (const tex of this.iconTexCache.values()) {
+      tex.dispose();
+    }
+    this.iconTexCache.clear();
   }
 }
 

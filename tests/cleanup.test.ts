@@ -148,7 +148,7 @@ describe('End-Game / Reset / Close-Room Memory Leak & Resource Cleanup Suite', (
     store.setDraggingItemIndex(0);
     store.setPingMode(true);
     store.setCodexOpen(true, 'beasts', 9);
-    store.pushBanner({ title: 'Test', subtitle: 'Sub', color: '#fff', emote: 'emote_star' });
+    store.pushBanner({ title: 'Test', subtitle: 'Sub', color: '#fff', icon: 'ui_star' });
     store.showError('Test err');
 
     resetGameStore(true);

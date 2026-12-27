@@ -18,8 +18,7 @@ import { useGameStore } from '../store/gameStore';
 import { NetClient } from '../net/NetClient';
 import { AudioManager } from '../audio/AudioManager';
 import { PortraitCache } from '../engine/PortraitCache';
-import { EmoteIcon } from './EmoteIcon';
-import { TraitIcon } from './TraitIcon';
+import { GameIcon } from './components/GameIcon';
 
 const EMPTY_UNITS: OwnedUnit[] = [];
 
@@ -84,7 +83,7 @@ const EconPanel = memo(function EconPanel() {
     <div className="panel ebt-econ-panel ebt-interactive">
       <div className="ebt-econ-top">
         <span className="gold">
-          <EmoteIcon name="emote_cash" size={15} />
+          <GameIcon name="ui_gold" size={15} />
           {myGold}G <span className="interest">(+{myInterest})</span>
         </span>
         {isMaxLevel ? (
@@ -114,37 +113,42 @@ const EconPanel = memo(function EconPanel() {
       <div className="ebt-econ-btns">
         <button
           className="btn btn-primary"
+          style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 3 }}
           disabled={!canUseShop || isMaxLevel || myGold < BUY_XP_COST}
           onClick={() => {
             NetClient.send({ type: 'buy_xp' });
             AudioManager.playSfx('sfx_tech');
           }}
         >
-          {isMaxLevel ? `MAX LV.${MAX_LEVEL}` : `EXP [G] ${BUY_XP_COST}G`}
+          <GameIcon name="ui_xp" size={12} invert />
+          <span>{isMaxLevel ? `MAX LV.${MAX_LEVEL}` : `EXP [G] ${BUY_XP_COST}G`}</span>
         </button>
         <button
           className="btn btn-gold"
+          style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 3 }}
           disabled={!canUseShop || (myFreeRolls <= 0 && myGold < ROLL_COST)}
           onClick={() => {
             NetClient.send({ type: 'roll_shop' });
             AudioManager.playSfx('sfx_dice');
           }}
         >
-          Roll [D] {myFreeRolls > 0 ? `(${myFreeRolls})` : `${ROLL_COST}G`}
+          <GameIcon name="ui_roll" size={12} />
+          <span>Roll [D] {myFreeRolls > 0 ? `(${myFreeRolls})` : `${ROLL_COST}G`}</span>
         </button>
       </div>
 
       <div className="ebt-econ-btns">
         <button
           className="btn"
-          style={{ fontSize: 10.5 }}
+          style={{ fontSize: 10.5, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 3 }}
           onClick={() => NetClient.send({ type: 'toggle_shop_lock' })}
         >
-          {myShopLocked ? 'Đã Khóa' : 'Khóa Shop'}
+          <GameIcon name={myShopLocked ? 'ui_lock' : 'ui_unlock'} size={12} />
+          <span>{myShopLocked ? 'Đã Khóa' : 'Khóa Shop'}</span>
         </button>
         <button
           className="btn"
-          style={{ fontSize: 10.5, borderColor: canSellSelected ? '#dc2626' : undefined }}
+          style={{ fontSize: 10.5, borderColor: canSellSelected ? '#dc2626' : undefined, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 3 }}
           disabled={!canSellSelected}
           onClick={() => {
             if (!selectedUnit) return;
@@ -152,9 +156,12 @@ const EconPanel = memo(function EconPanel() {
             setSelectedUnitUid(null);
           }}
         >
-          {selectedUnit
-            ? `Bán +${SELL_VALUES[BEAST_DEFS[selectedUnit.defId].cost][selectedUnit.star]}G`
-            : 'Bán [E/X]'}
+          <GameIcon name="ui_sell" size={12} />
+          <span>
+            {selectedUnit
+              ? `Bán +${SELL_VALUES[BEAST_DEFS[selectedUnit.defId].cost][selectedUnit.star]}G`
+              : 'Bán [E/X]'}
+          </span>
         </button>
       </div>
     </div>
@@ -247,7 +254,7 @@ const ShopCardsBar = memo(function ShopCardsBar() {
                 <img src={portrait} alt={def.name} decoding="async" draggable={false} />
               ) : (
                 <div className="ebt-shop-portrait-fallback" style={{ color: tierCol }}>
-                  <TraitIcon id={def.origin} size={28} />
+                  <GameIcon name={ALL_TRAITS[def.origin].icon} size={28} tint={ALL_TRAITS[def.origin].color} badge />
                 </div>
               )}
               <span className="ebt-shop-key">[{idx + 1}]</span>
@@ -261,12 +268,12 @@ const ShopCardsBar = memo(function ShopCardsBar() {
               </div>
               <div className="ebt-shop-footer">
                 <div className="ebt-shop-traits">
-                  <TraitIcon id={def.origin} size={14} />
-                  <TraitIcon id={def.element} size={14} />
+                  <GameIcon name={ALL_TRAITS[def.origin].icon} size={15} tint={ALL_TRAITS[def.origin].color} badge />
+                  <GameIcon name={ALL_TRAITS[def.element].icon} size={15} tint={ALL_TRAITS[def.element].color} badge />
                   <span className="trait-lbl">{ALL_TRAITS[def.origin].name}</span>
                 </div>
                 <div className={`ebt-shop-price ${cantAfford ? 'poor' : ''}`}>
-                  <EmoteIcon name="emote_cash" size={12} />
+                  <GameIcon name="ui_gold" size={13} />
                   <span>{def.cost}G</span>
                 </div>
               </div>

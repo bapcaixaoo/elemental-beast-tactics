@@ -1,10 +1,9 @@
-import { ARENA_MODIFIERS, BEAST_DEFS, SESSION_ACHIEVEMENTS, TIER_COLORS } from '@ebt/shared';
+import { ALL_TRAITS, ARENA_MODIFIERS, BEAST_DEFS, SESSION_ACHIEVEMENTS, TIER_COLORS } from '@ebt/shared';
 import { useGameStore } from '../store/gameStore';
 import { NetClient } from '../net/NetClient';
 import { AudioManager } from '../audio/AudioManager';
 import { PortraitCache } from '../engine/PortraitCache';
-import { EmoteIcon } from './EmoteIcon';
-import { TraitIcon } from './TraitIcon';
+import { GameIcon } from './components/GameIcon';
 
 export function MatchSummaryModal() {
   const st = useGameStore((s) => s.roomState);
@@ -37,7 +36,7 @@ export function MatchSummaryModal() {
           boxShadow: isVictoryFinal ? '0 0 40px rgba(245,158,11,0.35)' : undefined,
         }}
       >
-        <EmoteIcon name={isVictoryFinal || isNewRecord ? 'emote_stars' : 'emote_heartBroken'} size={44} />
+        <GameIcon name={isVictoryFinal ? 'ui_crown' : isNewRecord ? 'ui_trophy' : 'ui_heart_broken'} size={44} tint={isVictoryFinal ? '#b45309' : undefined} />
         <h1 style={{ margin: '6px 0 2px', color: isVictoryFinal ? '#b45309' : '#0f172a', fontSize: isVictoryFinal ? 25 : 27 }}>
           {isVictoryFinal
             ? 'CHIẾN THẮNG VÒNG CUỐI VINH QUANG — PHÁ ĐẢO LEVEL 25!'
@@ -80,7 +79,7 @@ export function MatchSummaryModal() {
         {sum.mvp && mvpDef && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, background: 'linear-gradient(90deg, rgba(250,204,21,0.2), rgba(232,121,249,0.14))', border: '1.5px solid #f59e0b', borderRadius: 10, padding: 10, marginBottom: 12 }}>
             <div style={{ width: 54, height: 54, borderRadius: 8, overflow: 'hidden', border: `2px solid ${TIER_COLORS[mvpDef.cost]}`, background: '#1e293b', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              {mvpPortrait ? <img src={mvpPortrait} alt={mvpDef.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <TraitIcon id={mvpDef.origin} size={28} />}
+              {mvpPortrait ? <img src={mvpPortrait} alt={mvpDef.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <GameIcon name={ALL_TRAITS[mvpDef.origin].icon} size={28} tint={ALL_TRAITS[mvpDef.origin].color} badge />}
             </div>
             <div style={{ textAlign: 'left' }}>
               <div style={{ fontSize: 10, fontWeight: 900, color: '#b45309', letterSpacing: 1.2 }}>
@@ -103,7 +102,7 @@ export function MatchSummaryModal() {
           <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 5, marginBottom: 12 }}>
             {sum.jointTraits.filter((t) => t.tier > 0).map((t) => (
               <span key={t.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, padding: '3px 7px', borderRadius: 6, background: t.tier === 3 ? 'linear-gradient(135deg,#bae6fd,#f5d0fe)' : '#e0f2fe', border: '1px solid #0284c7', fontWeight: 800, color: '#0f172a' }}>
-                <TraitIcon id={t.id} size={13} /> {t.count}
+                <GameIcon name={ALL_TRAITS[t.id].icon} size={14} tint={ALL_TRAITS[t.id].color} badge /> {t.count}
               </span>
             ))}
           </div>
@@ -164,7 +163,7 @@ export function MatchSummaryModal() {
               if (!a) return null;
               return (
                 <span key={id} title={a.desc} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 8px', borderRadius: 6, background: 'rgba(250,204,21,0.18)', border: '1px solid #f59e0b', fontSize: 11, fontWeight: 700 }}>
-                  <EmoteIcon name={a.emote} size={14} /> {a.name}
+                  <GameIcon name={a.icon} size={14} /> {a.name}
                 </span>
               );
             })}
@@ -181,7 +180,7 @@ export function MatchSummaryModal() {
               NetClient.send({ type: 'rematch' });
             }}
           >
-            <EmoteIcon name="emote_star" size={18} /> Chơi Ván Mới
+            <GameIcon name="ui_roll" size={16} /> Chơi Ván Mới
           </button>
 
           {st.phase === 'victory_final' && (
@@ -193,7 +192,7 @@ export function MatchSummaryModal() {
                 NetClient.send({ type: 'continue_endless' });
               }}
             >
-              <EmoteIcon name="emote_stars" size={18} /> Chinh Phục Vô Tận (Endless Level 26+)
+              <GameIcon name="ui_stars" size={18} /> Chinh Phục Vô Tận (Endless Level 26+)
             </button>
           )}
         </div>

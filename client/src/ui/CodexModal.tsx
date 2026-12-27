@@ -20,8 +20,7 @@ import {
 } from '@ebt/shared';
 import { useGameStore } from '../store/gameStore';
 import { PortraitCache } from '../engine/PortraitCache';
-import { EmoteIcon } from './EmoteIcon';
-import { TraitIcon } from './TraitIcon';
+import { GameIcon } from './components/GameIcon';
 
 export function CodexModal() {
   const open = useGameStore((s) => s.codexOpen);
@@ -79,7 +78,7 @@ export function CodexModal() {
             ))}
           </div>
           <button className="btn" onClick={() => setOpen(false)} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <EmoteIcon name="emote_cross" size={14} /> Đóng [Esc]
+            <GameIcon name="ui_close" size={13} /> Đóng [Esc]
           </button>
         </div>
 
@@ -144,7 +143,7 @@ export function CodexModal() {
                         }}
                       >
                         <div style={{ position: 'relative', width: 58, height: 58, borderRadius: 8, overflow: 'hidden', border: `1px solid ${TIER_COLORS[b.cost]}99`, background: '#1e293b', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                          {p ? <img src={p} alt={b.name} decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <TraitIcon id={b.origin} size={28} />}
+                          {p ? <img src={p} alt={b.name} decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <GameIcon name={ALL_TRAITS[b.origin].icon} size={28} tint={ALL_TRAITS[b.origin].color} badge />}
                           <span className={`ebt-dmg-tag ${b.damageType}`} style={{ position: 'absolute', top: 1, left: 1, fontSize: 7.5, padding: '0 3px' }}>
                             {DAMAGE_TYPE_META[b.damageType].short}
                           </span>
@@ -156,8 +155,8 @@ export function CodexModal() {
                           {b.name}
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10 }}>
-                          <TraitIcon id={b.origin} size={13} />
-                          <TraitIcon id={b.element} size={13} />
+                          <GameIcon name={ALL_TRAITS[b.origin].icon} size={14} tint={ALL_TRAITS[b.origin].color} badge />
+                          <GameIcon name={ALL_TRAITS[b.element].icon} size={14} tint={ALL_TRAITS[b.element].color} badge />
                           <span style={{ color: '#b45309', fontWeight: 900 }}>{b.cost}G</span>
                         </div>
                       </button>
@@ -172,7 +171,7 @@ export function CodexModal() {
                       {PortraitCache.getPortraitUrl(selected.id) ? (
                         <img src={PortraitCache.getPortraitUrl(selected.id)!} alt={selected.name} decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                       ) : (
-                        <TraitIcon id={selected.origin} size={36} />
+                        <GameIcon name={ALL_TRAITS[selected.origin].icon} size={36} tint={ALL_TRAITS[selected.origin].color} badge />
                       )}
                     </div>
                     <div>
@@ -182,8 +181,8 @@ export function CodexModal() {
                         {selected.isMythicMonster && <span className="ebt-badge tier9">Thần Quái</span>}
                       </div>
                       <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 2, fontSize: 11, color: '#334155' }}>
-                        <TraitIcon id={selected.origin} size={14} /> {ALL_TRAITS[selected.origin].name}
-                        <TraitIcon id={selected.element} size={14} /> {ALL_TRAITS[selected.element].name}
+                        <GameIcon name={ALL_TRAITS[selected.origin].icon} size={15} tint={ALL_TRAITS[selected.origin].color} badge /> {ALL_TRAITS[selected.origin].name}
+                        <GameIcon name={ALL_TRAITS[selected.element].icon} size={15} tint={ALL_TRAITS[selected.element].color} badge /> {ALL_TRAITS[selected.element].name}
                       </div>
                       <div style={{ fontSize: 11, color: selected.cost === 9 ? '#be123c' : '#b45309', marginTop: 3, fontWeight: 800 }}>
                         {selected.cost}G · {selected.slotCost === 2 ? 'VUA CỰ THÚ 2 SLOT' : '1 Slot'} · Tầm {selected.range} ô
@@ -228,13 +227,17 @@ export function CodexModal() {
                   </div>
                   {selected.unlockRequired && (
                     <div style={{ padding: 8, borderRadius: 7, background: 'rgba(254,226,226,0.65)', border: '1.5px solid #e11d48', fontSize: 11, lineHeight: 1.4, marginBottom: 8, color: '#4c0519' }}>
-                      <div style={{ fontWeight: 900, color: '#be123c', marginBottom: 3 }}>
-                        Điều Kiện Mở Khóa Trong Trận{' '}
-                        {roomState?.monsterUnlocks?.unlockedIds.includes(selected.id)
-                          ? '(★ ĐÃ MỞ KHÓA)'
-                          : roomState && roomState.phase !== 'lobby'
-                            ? '(🔒 ĐANG KHÓA)'
-                            : ''}
+                      <div style={{ fontWeight: 900, color: '#be123c', marginBottom: 3, display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <span>Điều Kiện Mở Khóa Trong Trận</span>
+                        {roomState?.monsterUnlocks?.unlockedIds.includes(selected.id) ? (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                            (<GameIcon name="ui_unlock" size={12} /> ĐÃ MỞ KHÓA)
+                          </span>
+                        ) : roomState && roomState.phase !== 'lobby' ? (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                            (<GameIcon name="ui_lock" size={12} /> ĐANG KHÓA)
+                          </span>
+                        ) : null}
                       </div>
                       <div><b>Co-op:</b> {selected.unlockDescCoop}</div>
                       <div><b>Solo:</b> {selected.unlockDescSolo}</div>
@@ -253,7 +256,7 @@ export function CodexModal() {
           {tab === 'traits' && (
             <div>
               <div style={{ padding: 8, borderRadius: 8, background: 'rgba(224,242,254,0.85)', marginBottom: 10, fontSize: 12, color: '#0f172a', border: '1px solid rgba(56,130,196,0.3)' }}>
-                <b>Vòng Khắc Chế Nguyên Tố:</b> Hỏa → Độc → Lôi → Băng → Hỏa (<b>+12%</b> sát thương) · Thánh Quang ↔ Hắc Ám (<b>+10%</b>)
+                <b>Vòng Khắc Chế Nguyên Tố:</b> Lửa → Độc → Sét → Băng → Lửa (<b>+12%</b> sát thương) · Ánh Sáng &lt;-&gt; Bóng Tối (<b>+10%</b>)
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                 {[...ALL_ORIGINS, ...ALL_ELEMENTS].map((tid) => {
@@ -262,7 +265,7 @@ export function CodexModal() {
                   return (
                     <div key={tid} style={{ padding: 10, borderRadius: 8, background: 'rgba(255,255,255,0.88)', borderLeft: `4px solid ${def.color}`, color: '#0f172a', boxShadow: '0 2px 8px rgba(15,23,42,0.06)' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 800, fontSize: 13 }}>
-                        <TraitIcon id={tid} size={18} />
+                        <GameIcon name={def.icon} size={20} tint={def.color} badge />
                         <span>{def.name}</span>
                         <span style={{ fontSize: 10.5, color: '#475569', fontWeight: 600 }}>({def.subtitle})</span>
                       </div>
@@ -289,14 +292,17 @@ export function CodexModal() {
           {tab === 'items' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div>
-                <h4 style={{ margin: '0 0 6px', color: '#0369a1' }}>Bảng Ghép Đầy Đủ 6 × 6 Ấn → 21 Trang Bị Hoàn Chỉnh (Kể cả 2 Ấn Giống Nhau!)</h4>
+                <h4 style={{ margin: '0 0 6px', color: '#0369a1' }}>Bảng Ghép 6 × 6 Mảnh Cơ Bản → 21 Trang Bị Hoàn Chỉnh (Kể cả 2 Mảnh Giống Nhau!)</h4>
                 <table className="ebt-table">
                   <thead>
                     <tr>
                       <th>+</th>
                       {SIGIL_IDS.map((s) => (
                         <th key={s} style={{ color: '#0f172a' }}>
-                          {ITEM_DEFS[s].icon} {ITEM_DEFS[s].name.replace('Ấn ', '')}
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <GameIcon name={ITEM_DEFS[s].icon} size={16} tint={ITEM_DEFS[s].color} badge />
+                            <span>{ITEM_DEFS[s].shortName}</span>
+                          </div>
                         </th>
                       ))}
                     </tr>
@@ -305,7 +311,10 @@ export function CodexModal() {
                     {SIGIL_IDS.map((row) => (
                       <tr key={row}>
                         <td style={{ fontWeight: 800, color: '#0f172a' }}>
-                          {ITEM_DEFS[row].icon} {ITEM_DEFS[row].name.replace('Ấn ', '')}
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <GameIcon name={ITEM_DEFS[row].icon} size={16} tint={ITEM_DEFS[row].color} badge />
+                            <span>{ITEM_DEFS[row].shortName}</span>
+                          </div>
                         </td>
                         {SIGIL_IDS.map((col) => {
                           const cid = combineSigils(row, col);
@@ -317,8 +326,12 @@ export function CodexModal() {
                               title={cdef ? `${cdef.name}\n${cdef.statsLabel}\n${cdef.passive ?? ''}` : ''}
                               style={{ background: isDiag ? 'rgba(254,240,138,0.45)' : undefined }}
                             >
-                              <div style={{ fontSize: 14 }}>{cdef?.icon}</div>
-                              <div style={{ fontSize: 9.5, fontWeight: isDiag ? 800 : 600 }}>{cdef?.name}</div>
+                              {cdef && (
+                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+                                  <GameIcon name={cdef.icon} size={22} tint={cdef.color} badge />
+                                  <div style={{ fontSize: 9.5, fontWeight: isDiag ? 800 : 600 }}>{cdef.name}</div>
+                                </div>
+                              )}
                             </td>
                           );
                         })}
@@ -336,7 +349,7 @@ export function CodexModal() {
                     return (
                       <div key={aid} style={{ padding: 7, borderRadius: 7, background: 'rgba(255,255,255,0.88)', borderLeft: `4px solid ${a.color}`, fontSize: 11, color: '#0f172a' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontWeight: 800, color: '#0f172a' }}>
-                          <EmoteIcon name={a.emote} size={15} /> {a.name}
+                          <GameIcon name={a.icon} size={16} /> {a.name}
                         </div>
                         <div style={{ color: '#334155', marginTop: 2 }}>{a.desc}</div>
                       </div>

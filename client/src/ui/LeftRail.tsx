@@ -8,12 +8,11 @@ import {
 } from '@ebt/shared';
 import { useGameStore } from '../store/gameStore';
 import { AudioManager } from '../audio/AudioManager';
-import { TraitIcon } from './TraitIcon';
-import { EmoteIcon } from './EmoteIcon';
+import { GameIcon } from './components/GameIcon';
 
 /**
  * Ultra-minimal icon-only Left Rail:
- * - Traits show ONLY <TraitIcon /> + count/next (ZERO trait name text on HUD!)
+ * - Traits show ONLY <GameIcon /> + count/next (ZERO trait name text on HUD!)
  * - Full trait info appears cleanly in hover tooltip.
  */
 export function LeftRail() {
@@ -39,7 +38,7 @@ export function LeftRail() {
       <div className="panel ebt-icon-rail ebt-interactive">
         {traits.length === 0 && (
           <div style={{ textAlign: 'center', opacity: 0.5, padding: '6px 0' }}>
-            <EmoteIcon name="emote_dots3" size={16} />
+            <GameIcon name="ui_dots" size={16} />
           </div>
         )}
         {traits.map((t) => {
@@ -85,7 +84,7 @@ export function LeftRail() {
               }
               onMouseLeave={() => setHoveredTooltip(null)}
             >
-              <TraitIcon id={t.id} size={18} />
+              <GameIcon name={def.icon} size={20} tint={def.color} badge />
               <span className="cnt" style={{ color: t.tier > 0 ? '#0f172a' : '#475569' }}>
                 {t.count}/{def.thresholds[nextIdx]}
               </span>
@@ -104,7 +103,7 @@ export function LeftRail() {
               ? Array.from(new Set(me.items.filter((o, oi) => oi !== idx && isSigil(o))))
                   .map((o) => {
                     const c = combineSigils(itemId, o);
-                    return c ? `+ ${ITEM_DEFS[o].name.replace('Ấn ', '')} → ${ITEM_DEFS[c].name}` : '';
+                    return c ? `+ ${ITEM_DEFS[o].shortName} -> ${ITEM_DEFS[c].name}` : '';
                   })
                   .filter(Boolean)
                   .slice(0, 4)
@@ -129,7 +128,7 @@ export function LeftRail() {
                 }
                 onMouseLeave={() => setHoveredTooltip(null)}
               >
-                <span style={{ fontSize: 15 }}>{def.icon}</span>
+                <GameIcon name={def.icon} size={20} tint={def.color} badge />
               </button>
             );
           })}
@@ -141,6 +140,7 @@ export function LeftRail() {
                 borderColor: draggingRemover ? '#eab308' : '#64748b',
                 background: draggingRemover ? 'rgba(250,204,21,0.38)' : 'rgba(255,255,255,0.9)',
                 color: '#0f172a',
+                gap: 2,
               }}
               onClick={() => {
                 setDraggingRemover(!draggingRemover);
@@ -156,7 +156,8 @@ export function LeftRail() {
               }
               onMouseLeave={() => setHoveredTooltip(null)}
             >
-              <span style={{ fontSize: 11, fontWeight: 800 }}>x{me.removers}</span>
+              <GameIcon name="ui_remover" size={15} />
+              <span style={{ fontSize: 9.5, fontWeight: 800 }}>x{me.removers}</span>
             </button>
           )}
         </div>

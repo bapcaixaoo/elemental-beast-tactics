@@ -1488,7 +1488,7 @@ export class GameSession {
           }
           p.stats.bossesSlain++;
         }
-        rewardsNote = `Hạ Boss! +${hpHealed} HP, +${bonusGold}G & Rương Kho Báu (${dropCombined ? '2 Ấn + 1 Đồ' : '3 Ấn + Búa'})`;
+        rewardsNote = `Hạ Boss! +${hpHealed} HP, +${bonusGold}G & Rương Kho Báu (${dropCombined ? '2 Mảnh + 1 Đồ' : '3 Mảnh + Búa'})`;
         this.pendingEvents.push({ type: 'loot_drop', x: 0, z: -2, kind: dropCombined ? 'item' : 'sigil' });
       }
     } else {
@@ -1566,8 +1566,8 @@ export class GameSession {
         }
       }
       rewardsNote = rewardsNote
-        ? `${rewardsNote} • +${extraCount > 0 ? '2' : '1'} Ấn`
-        : `Rơi ${extraCount > 0 ? '1–2' : '1'} Ấn Nguyên Tố!`;
+        ? `${rewardsNote} • +${extraCount > 0 ? '2' : '1'} Mảnh`
+        : `Rơi ${extraCount > 0 ? '1–2' : '1'} Mảnh Trang Bị!`;
       this.pendingEvents.push({ type: 'loot_drop', x: 0, z: 2, kind: 'sigil' });
     }
 

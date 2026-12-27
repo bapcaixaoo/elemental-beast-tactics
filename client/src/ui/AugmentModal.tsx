@@ -2,7 +2,7 @@ import { AUGMENT_DEFS } from '@ebt/shared';
 import { useGameStore } from '../store/gameStore';
 import { NetClient } from '../net/NetClient';
 import { AudioManager } from '../audio/AudioManager';
-import { EmoteIcon } from './EmoteIcon';
+import { GameIcon } from './components/GameIcon';
 
 export function AugmentModal() {
   const st = useGameStore((s) => s.roomState);
@@ -13,7 +13,7 @@ export function AugmentModal() {
     return (
       <div className="ebt-modal-backdrop" style={{ background: 'rgba(2,6,23,0.45)' }}>
         <div className="panel" style={{ padding: 20, textAlign: 'center', display: 'flex', alignItems: 'center', gap: 8 }}>
-          <EmoteIcon name="emote_dots3" size={20} />
+          <GameIcon name="ui_dots" size={20} />
           <span style={{ fontSize: 14, fontWeight: 700, color: '#38bdf8' }}>
             Đã chọn Cổ Vật — đang chờ đồng đội...
           </span>
@@ -26,7 +26,7 @@ export function AugmentModal() {
     <div className="ebt-modal-backdrop">
       <div className="panel" style={{ width: 760, maxWidth: '94vw', padding: 22, textAlign: 'center' }}>
         <h2 style={{ margin: '0 0 4px', color: '#facc15', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-          <EmoteIcon name="emote_stars" size={24} />
+          <GameIcon name="ui_stars" size={24} />
           CHỌN 1 CỔ VẬT (LEVEL {st.level})
         </h2>
         <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 14 }}>
@@ -57,7 +57,7 @@ export function AugmentModal() {
                 }}
               >
                 <span style={{ fontSize: 10, fontWeight: 900, color: '#b45309', letterSpacing: 1.4 }}>{tierLabel}</span>
-                <EmoteIcon name={def.emote} size={36} />
+                <GameIcon name={def.icon} size={36} />
                 <span style={{ fontSize: 14.5, fontWeight: 800, color: '#0f172a' }}>{def.name}</span>
                 <span style={{ fontSize: 11.5, color: '#334155', fontWeight: 500, lineHeight: 1.4 }}>{def.desc}</span>
               </button>

@@ -1,4 +1,5 @@
 import type { ElementId, OriginId } from '../constants.js';
+import type { IconKey } from './icons.js';
 
 export type ArenaModifierId =
   | 'mod_balanced'
@@ -11,7 +12,7 @@ export type ArenaModifierId =
 export interface ArenaModifierDef {
   id: ArenaModifierId;
   name: string;
-  emote: string;
+  icon: IconKey;
   color: string;
   skyTint: string;
   desc: string;
@@ -21,7 +22,7 @@ export const ARENA_MODIFIERS: Record<ArenaModifierId, ArenaModifierDef> = {
   mod_balanced: {
     id: 'mod_balanced',
     name: 'Thánh Địa Cân Bằng',
-    emote: 'emote_circle',
+    icon: 'ui_augment_hex',
     color: '#38bdf8',
     skyTint: '#2563eb',
     desc: 'Luật chuẩn mực: 4 Ô Linh Khí Lục Giác & Boss mỗi 5 Level (Vòng Cuối Lv.25).',
@@ -29,15 +30,15 @@ export const ARENA_MODIFIERS: Record<ArenaModifierId, ArenaModifierDef> = {
   mod_forge: {
     id: 'mod_forge',
     name: 'Lò Rèn Cổ Đại',
-    emote: 'emote_anger',
+    icon: 'ui_augment_forge',
     color: '#f97316',
     skyTint: '#ea580c',
-    desc: 'Mỗi người chơi khởi đầu với thêm +1 Ấn Nguyên Tố ngẫu nhiên.',
+    desc: 'Mỗi người chơi khởi đầu với thêm +1 Mảnh Trang Bị ngẫu nhiên.',
   },
   mod_elemental_nexus: {
     id: 'mod_elemental_nexus',
     name: 'Mạch Nguyên Tố',
-    emote: 'emote_stars',
+    icon: 'ui_stars',
     color: '#22d3ee',
     skyTint: '#0891b2',
     desc: 'Sinh thêm +2 Ô Nguyên Tố đặc biệt trên nửa sân phe Ta!',
@@ -45,7 +46,7 @@ export const ARENA_MODIFIERS: Record<ArenaModifierId, ArenaModifierDef> = {
   mod_evolution_pool: {
     id: 'mod_evolution_pool',
     name: 'Hồ Tiến Hóa',
-    emote: 'emote_star',
+    icon: 'ui_star',
     color: '#4ade80',
     skyTint: '#16a34a',
     desc: 'Nhận thêm 1 lượt Roll miễn phí mỗi đầu Level.',
@@ -53,7 +54,7 @@ export const ARENA_MODIFIERS: Record<ArenaModifierId, ArenaModifierDef> = {
   mod_royal_vault: {
     id: 'mod_royal_vault',
     name: 'Kho Báu Hoàng Gia',
-    emote: 'emote_cash',
+    icon: 'ui_gold',
     color: '#facc15',
     skyTint: '#ca8a04',
     desc: 'Mỗi người chơi khởi đầu với +5 Vàng để bứt tốc kinh tế sớm.',
@@ -61,7 +62,7 @@ export const ARENA_MODIFIERS: Record<ArenaModifierId, ArenaModifierDef> = {
   mod_blazing_arena: {
     id: 'mod_blazing_arena',
     name: 'Đấu Trường Nhiệt Huyết',
-    emote: 'emote_exclamations',
+    icon: 'ui_exclamations',
     color: '#f43f5e',
     skyTint: '#be123c',
     desc: 'Cuồng Nộ Overtime kích hoạt sớm từ giây 32 và cả đội +10% Tốc Đánh.',
@@ -83,7 +84,7 @@ export interface StarterCompDef {
 export const STARTER_COMPS: StarterCompDef[] = [
   {
     id: 'comp_dino_fire',
-    name: 'Khủng Long Hỏa Ngục',
+    name: 'Khủng Long Lửa',
     difficulty: 'Dễ',
     focusTraits: ['dino', 'fire'],
     coreBeasts: ['dino_raptor', 'dino_trike', 'dino_dilo', 'dino_ptera', 'dino_spino', 'dino_trex', 'apex_giganoto'],
@@ -92,7 +93,7 @@ export const STARTER_COMPS: StarterCompDef[] = [
   },
   {
     id: 'comp_ocean_lightning',
-    name: 'Đại Dương Sấm Sét',
+    name: 'Thủy Tộc Sét',
     difficulty: 'Trung bình',
     focusTraits: ['ocean', 'lightning'],
     coreBeasts: ['ocean_turtle', 'ocean_stonefish', 'ocean_piranha', 'ocean_plesio', 'ocean_orca', 'ocean_megalodon'],
@@ -101,7 +102,7 @@ export const STARTER_COMPS: StarterCompDef[] = [
   },
   {
     id: 'comp_jungle_shadow',
-    name: 'Sói Rừng Ám Sát',
+    name: 'Thú Rừng Bóng Tối',
     difficulty: 'Trung bình',
     focusTraits: ['jungle', 'shadow'],
     coreBeasts: ['jungle_wolf', 'jungle_boar', 'jungle_bear', 'jungle_tiger', 'jungle_ape', 'jungle_saber'],
@@ -110,7 +111,7 @@ export const STARTER_COMPS: StarterCompDef[] = [
   },
   {
     id: 'comp_plains_holy',
-    name: 'Thảo Nguyên Thánh Khiên',
+    name: 'Thảo Nguyên Ánh Sáng',
     difficulty: 'Dễ',
     focusTraits: ['plains', 'holy'],
     coreBeasts: ['plains_skunk', 'plains_goat', 'plains_rhino', 'plains_deer', 'plains_hippo', 'plains_mammoth'],
@@ -122,17 +123,17 @@ export const STARTER_COMPS: StarterCompDef[] = [
 export interface AchievementDef {
   id: string;
   name: string;
-  emote: string;
+  icon: IconKey;
   desc: string;
 }
 
 export const SESSION_ACHIEVEMENTS: AchievementDef[] = [
-  { id: 'ach_first_3star', name: 'Đỉnh Cao Tinh Tú', emote: 'emote_stars', desc: 'Lần đầu hợp thể Linh Thú 3★ trong trận.' },
-  { id: 'ach_colossus_king', name: 'Chúa Tể Cự Thú', emote: 'emote_anger', desc: 'Triển khai Thần Long Giganotosaurus 7G (Cự Thú 2 Slot duy nhất) ra chiến trường.' },
-  { id: 'ach_final_boss_25', name: 'Chinh Phục Thần Thú Lv.25', emote: 'emote_stars', desc: 'Đánh bại Vòng Cuối Siêu Khó Level 25 — Đại Chiến Thần Thú Tối Thượng.' },
-  { id: 'ach_endless_20', name: 'Bất Khuất Vô Tận', emote: 'emote_star', desc: 'Vượt qua Level 20 trong chế độ Vô Hạn.' },
-  { id: 'ach_comeback', name: 'Lật Kèo Sinh Tử', emote: 'emote_heart', desc: 'Vượt qua thêm 3+ Level sau khi HP đội tụt xuống <= 25 HP.' },
-  { id: 'ach_win_streak', name: 'Chuỗi Bất Bại', emote: 'emote_exclamations', desc: 'Đạt chuỗi thắng 6 Level liên tiếp.' },
-  { id: 'ach_boss_slayer', name: 'Sát Thần Cự Boss', emote: 'emote_alert', desc: 'Hạ gục 3+ Boss Cự Thú (Level 5, 10, 15...).' },
-  { id: 'ach_trait_6', name: 'Hội Tụ Cực Đại', emote: 'emote_hearts', desc: 'Kích hoạt thành công mốc 6 của một Tộc hoặc Hệ.' },
+  { id: 'ach_first_3star', name: 'Đỉnh Cao Tinh Tú', icon: 'ui_stars', desc: 'Lần đầu hợp thể Linh Thú 3★ trong trận.' },
+  { id: 'ach_colossus_king', name: 'Chúa Tể Cự Thú', icon: 'ui_augment_colossus', desc: 'Triển khai Thần Long Giganotosaurus 7G (Cự Thú 2 Slot duy nhất) ra chiến trường.' },
+  { id: 'ach_final_boss_25', name: 'Chinh Phục Thần Thú Lv.25', icon: 'ui_crown', desc: 'Đánh bại Vòng Cuối Siêu Khó Level 25 — Đại Chiến Thần Thú Tối Thượng.' },
+  { id: 'ach_endless_20', name: 'Bất Khuất Vô Tận', icon: 'ui_trophy', desc: 'Vượt qua Level 20 trong chế độ Vô Hạn.' },
+  { id: 'ach_comeback', name: 'Lật Kèo Sinh Tử', icon: 'ui_heart', desc: 'Vượt qua thêm 3+ Level sau khi HP đội tụt xuống <= 25 HP.' },
+  { id: 'ach_win_streak', name: 'Chuỗi Bất Bại', icon: 'ui_exclamations', desc: 'Đạt chuỗi thắng 6 Level liên tiếp.' },
+  { id: 'ach_boss_slayer', name: 'Sát Thần Cự Boss', icon: 'ui_alert', desc: 'Hạ gục 3+ Boss Cự Thú (Level 5, 10, 15...).' },
+  { id: 'ach_trait_6', name: 'Hội Tụ Cực Đại', icon: 'ui_hearts', desc: 'Kích hoạt thành công mốc 6 của một Tộc hoặc Hệ.' },
 ];

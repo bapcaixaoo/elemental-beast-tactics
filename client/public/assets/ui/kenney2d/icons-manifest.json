@@ -1,0 +1,655 @@
+{
+  "generatedAt": "2026-12-27T16:25:26.998Z",
+  "count": 86,
+  "totalBytes": 117176,
+  "totalKB": 114.4,
+  "icons": {
+    "trait_dino": {
+      "category": "traits",
+      "file": "trait_dino.png",
+      "path": "/assets/ui/kenney2d/traits/trait_dino.png",
+      "source": "kenney_board-game-icons/PNG/Default (64px)/skull.png",
+      "tone": "light",
+      "defaultBg": "#dc2626"
+    },
+    "trait_ocean": {
+      "category": "traits",
+      "file": "trait_ocean.png",
+      "path": "/assets/ui/kenney2d/traits/trait_ocean.png",
+      "source": "kenney_emotes-pack/PNG/Vector/Style 8/emote_drops.png",
+      "tone": "colored",
+      "defaultBg": "#0e3a53"
+    },
+    "trait_jungle": {
+      "category": "traits",
+      "file": "trait_jungle.png",
+      "path": "/assets/ui/kenney2d/traits/trait_jungle.png",
+      "source": "kenney_board-game-icons/PNG/Default (64px)/chess_knight.png",
+      "tone": "light",
+      "defaultBg": "#059669"
+    },
+    "trait_butterfly": {
+      "category": "traits",
+      "file": "trait_butterfly.png",
+      "path": "/assets/ui/kenney2d/traits/trait_butterfly.png",
+      "source": "kenney_puzzle-pack-2/PNG/Tiles pink/tilePink_67.png",
+      "tone": "colored",
+      "defaultBg": "#4a044e"
+    },
+    "trait_sky": {
+      "category": "traits",
+      "file": "trait_sky.png",
+      "path": "/assets/ui/kenney2d/traits/trait_sky.png",
+      "source": "kenney_board-game-icons/PNG/Default (64px)/award.png",
+      "tone": "light",
+      "defaultBg": "#2563eb"
+    },
+    "trait_plains": {
+      "category": "traits",
+      "file": "trait_plains.png",
+      "path": "/assets/ui/kenney2d/traits/trait_plains.png",
+      "source": "kenney_board-game-icons/PNG/Default (64px)/resource_wheat.png",
+      "tone": "light",
+      "defaultBg": "#b45309"
+    },
+    "trait_cartoon": {
+      "category": "traits",
+      "file": "trait_cartoon.png",
+      "path": "/assets/ui/kenney2d/traits/trait_cartoon.png",
+      "source": "kenney_board-game-icons/PNG/Default (64px)/puzzle.png",
+      "tone": "light",
+      "defaultBg": "#db2777"
+    },
+    "trait_fire": {
+      "category": "traits",
+      "file": "trait_fire.png",
+      "path": "/assets/ui/kenney2d/traits/trait_fire.png",
+      "source": "kenney_board-game-icons/PNG/Default (64px)/fire.png",
+      "tone": "light",
+      "defaultBg": "#ea580c"
+    },
+    "trait_ice": {
+      "category": "traits",
+      "file": "trait_ice.png",
+      "path": "/assets/ui/kenney2d/traits/trait_ice.png",
+      "source": "kenney_puzzle-pack-2/PNG/Particles blue/particleBlue_6.png",
+      "tone": "colored",
+      "defaultBg": "#0c4a6e"
+    },
+    "trait_lightning": {
+      "category": "traits",
+      "file": "trait_lightning.png",
+      "path": "/assets/ui/kenney2d/traits/trait_lightning.png",
+      "source": "kenney_emotes-pack/PNG/Vector/Style 8/emote_alert.png",
+      "tone": "colored",
+      "defaultBg": "#1e293b"
+    },
+    "trait_poison": {
+      "category": "traits",
+      "file": "trait_poison.png",
+      "path": "/assets/ui/kenney2d/traits/trait_poison.png",
+      "source": "kenney_board-game-icons/PNG/Default (64px)/flask_full.png",
+      "tone": "light",
+      "defaultBg": "#15803d"
+    },
+    "trait_shadow": {
+      "category": "traits",
+      "file": "trait_shadow.png",
+      "path": "/assets/ui/kenney2d/traits/trait_shadow.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/White/2x/contrast.png",
+      "tone": "light",
+      "defaultBg": "#6b21a8"
+    },
+    "trait_holy": {
+      "category": "traits",
+      "file": "trait_holy.png",
+      "path": "/assets/ui/kenney2d/traits/trait_holy.png",
+      "source": "kenney_puzzle-pack-2/PNG/Particles yellow/particleYellow_6.png",
+      "tone": "colored",
+      "defaultBg": "#713f12"
+    },
+    "sigil_lua": {
+      "category": "items",
+      "file": "sigil_lua.png",
+      "path": "/assets/ui/kenney2d/items/sigil_lua.png",
+      "source": "kenney_puzzle-pack-2/PNG/Tiles orange/tileOrange_69.png",
+      "tone": "colored",
+      "defaultBg": "#7c2d12"
+    },
+    "sigil_bang": {
+      "category": "items",
+      "file": "sigil_bang.png",
+      "path": "/assets/ui/kenney2d/items/sigil_bang.png",
+      "source": "kenney_puzzle-pack-2/PNG/Tiles blue/tileBlue_63.png",
+      "tone": "colored",
+      "defaultBg": "#0c4a6e"
+    },
+    "sigil_set": {
+      "category": "items",
+      "file": "sigil_set.png",
+      "path": "/assets/ui/kenney2d/items/sigil_set.png",
+      "source": "kenney_puzzle-pack-2/PNG/Tiles yellow/tileYellow_67.png",
+      "tone": "colored",
+      "defaultBg": "#713f12"
+    },
+    "sigil_doc": {
+      "category": "items",
+      "file": "sigil_doc.png",
+      "path": "/assets/ui/kenney2d/items/sigil_doc.png",
+      "source": "kenney_board-game-icons/PNG/Default (64px)/flask_half.png",
+      "tone": "light",
+      "defaultBg": "#15803d"
+    },
+    "sigil_toi": {
+      "category": "items",
+      "file": "sigil_toi.png",
+      "path": "/assets/ui/kenney2d/items/sigil_toi.png",
+      "source": "kenney_puzzle-pack-2/PNG/Tiles black/tileBlack_64.png",
+      "tone": "colored",
+      "defaultBg": "#4c1d95"
+    },
+    "sigil_sang": {
+      "category": "items",
+      "file": "sigil_sang.png",
+      "path": "/assets/ui/kenney2d/items/sigil_sang.png",
+      "source": "kenney_puzzle-pack-2/PNG/Tiles yellow/tileYellow_65.png",
+      "tone": "colored",
+      "defaultBg": "#854d0e"
+    },
+    "item_kiem_lua_bang": {
+      "category": "items",
+      "file": "item_kiem_lua_bang.png",
+      "path": "/assets/ui/kenney2d/items/item_kiem_lua_bang.png",
+      "source": "kenney_cursor-pack/PNG/Outline/Double/tool_sword_a.png",
+      "tone": "outlined",
+      "defaultBg": "#ea580c"
+    },
+    "item_dao_tang_toc": {
+      "category": "items",
+      "file": "item_dao_tang_toc.png",
+      "path": "/assets/ui/kenney2d/items/item_dao_tang_toc.png",
+      "source": "kenney_cursor-pack/PNG/Outline/Double/tool_axe_single.png",
+      "tone": "outlined",
+      "defaultBg": "#d97706"
+    },
+    "item_gay_dot_doc": {
+      "category": "items",
+      "file": "item_gay_dot_doc.png",
+      "path": "/assets/ui/kenney2d/items/item_gay_dot_doc.png",
+      "source": "kenney_cursor-pack/PNG/Outline/Double/tool_torch.png",
+      "tone": "outlined",
+      "defaultBg": "#65a30d"
+    },
+    "item_kiem_hut_mau": {
+      "category": "items",
+      "file": "item_kiem_hut_mau.png",
+      "path": "/assets/ui/kenney2d/items/item_kiem_hut_mau.png",
+      "source": "kenney_board-game-icons/PNG/Default (64px)/sword.png",
+      "tone": "light",
+      "defaultBg": "#dc2626"
+    },
+    "item_ao_giap_lua": {
+      "category": "items",
+      "file": "item_ao_giap_lua.png",
+      "path": "/assets/ui/kenney2d/items/item_ao_giap_lua.png",
+      "source": "kenney_board-game-icons/PNG/Default (64px)/campfire.png",
+      "tone": "light",
+      "defaultBg": "#c2410c"
+    },
+    "item_khien_giat_set": {
+      "category": "items",
+      "file": "item_khien_giat_set.png",
+      "path": "/assets/ui/kenney2d/items/item_khien_giat_set.png",
+      "source": "kenney_board-game-icons/PNG/Default (64px)/dice_shield.png",
+      "tone": "light",
+      "defaultBg": "#0284c7"
+    },
+    "item_tim_hoi_mau": {
+      "category": "items",
+      "file": "item_tim_hoi_mau.png",
+      "path": "/assets/ui/kenney2d/items/item_tim_hoi_mau.png",
+      "source": "kenney_puzzle-pack-2/PNG/Tiles green/tileGreen_71.png",
+      "tone": "colored",
+      "defaultBg": "#064e3b"
+    },
+    "item_gang_khang_choang": {
+      "category": "items",
+      "file": "item_gang_khang_choang.png",
+      "path": "/assets/ui/kenney2d/items/item_gang_khang_choang.png",
+      "source": "kenney_cursor-pack/PNG/Outline/Double/gauntlet_default.png",
+      "tone": "outlined",
+      "defaultBg": "#6366f1"
+    },
+    "item_giap_khien_bang": {
+      "category": "items",
+      "file": "item_giap_khien_bang.png",
+      "path": "/assets/ui/kenney2d/items/item_giap_khien_bang.png",
+      "source": "kenney_board-game-icons/PNG/Default (64px)/tag_shield.png",
+      "tone": "light",
+      "defaultBg": "#0369a1"
+    },
+    "item_truong_set_doc": {
+      "category": "items",
+      "file": "item_truong_set_doc.png",
+      "path": "/assets/ui/kenney2d/items/item_truong_set_doc.png",
+      "source": "kenney_cursor-pack/PNG/Outline/Double/tool_wand.png",
+      "tone": "outlined",
+      "defaultBg": "#84cc16"
+    },
+    "item_no_xuyen_giap": {
+      "category": "items",
+      "file": "item_no_xuyen_giap.png",
+      "path": "/assets/ui/kenney2d/items/item_no_xuyen_giap.png",
+      "source": "kenney_cursor-pack/PNG/Outline/Double/tool_bow.png",
+      "tone": "outlined",
+      "defaultBg": "#9333ea"
+    },
+    "item_giay_tang_toc": {
+      "category": "items",
+      "file": "item_giay_tang_toc.png",
+      "path": "/assets/ui/kenney2d/items/item_giay_tang_toc.png",
+      "source": "kenney_cursor-pack/PNG/Outline/Double/boot.png",
+      "tone": "outlined",
+      "defaultBg": "#ca8a04"
+    },
+    "item_cau_phep_chi_mang": {
+      "category": "items",
+      "file": "item_cau_phep_chi_mang.png",
+      "path": "/assets/ui/kenney2d/items/item_cau_phep_chi_mang.png",
+      "source": "kenney_puzzle-pack-2/PNG/Balls/Blue/ballBlue_01.png",
+      "tone": "colored",
+      "defaultBg": "#581c87"
+    },
+    "item_chen_hoi_mau": {
+      "category": "items",
+      "file": "item_chen_hoi_mau.png",
+      "path": "/assets/ui/kenney2d/items/item_chen_hoi_mau.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/White/2x/trophy.png",
+      "tone": "light",
+      "defaultBg": "#15803d"
+    },
+    "item_vuong_mien_toan_nang": {
+      "category": "items",
+      "file": "item_vuong_mien_toan_nang.png",
+      "path": "/assets/ui/kenney2d/items/item_vuong_mien_toan_nang.png",
+      "source": "kenney_board-game-icons/PNG/Default (64px)/crown_a.png",
+      "tone": "light",
+      "defaultBg": "#b45309"
+    },
+    "item_dai_kiem_lua": {
+      "category": "items",
+      "file": "item_dai_kiem_lua.png",
+      "path": "/assets/ui/kenney2d/items/item_dai_kiem_lua.png",
+      "source": "kenney_cursor-pack/PNG/Outline/Double/tool_sword_b.png",
+      "tone": "outlined",
+      "defaultBg": "#dc2626"
+    },
+    "item_giap_bang_phan_don": {
+      "category": "items",
+      "file": "item_giap_bang_phan_don.png",
+      "path": "/assets/ui/kenney2d/items/item_giap_bang_phan_don.png",
+      "source": "kenney_board-game-icons/PNG/Default (64px)/chess_rook.png",
+      "tone": "light",
+      "defaultBg": "#0284c7"
+    },
+    "item_riu_set_lien_hoan": {
+      "category": "items",
+      "file": "item_riu_set_lien_hoan.png",
+      "path": "/assets/ui/kenney2d/items/item_riu_set_lien_hoan.png",
+      "source": "kenney_cursor-pack/PNG/Outline/Double/tool_axe.png",
+      "tone": "outlined",
+      "defaultBg": "#ca8a04"
+    },
+    "item_bom_doc_phep": {
+      "category": "items",
+      "file": "item_bom_doc_phep.png",
+      "path": "/assets/ui/kenney2d/items/item_bom_doc_phep.png",
+      "source": "kenney_cursor-pack/PNG/Outline/Double/tool_bomb.png",
+      "tone": "outlined",
+      "defaultBg": "#16a34a"
+    },
+    "item_luoi_hai_ket_lieu": {
+      "category": "items",
+      "file": "item_luoi_hai_ket_lieu.png",
+      "path": "/assets/ui/kenney2d/items/item_luoi_hai_ket_lieu.png",
+      "source": "kenney_cursor-pack/PNG/Outline/Double/tool_pickaxe.png",
+      "tone": "outlined",
+      "defaultBg": "#7c3aed"
+    },
+    "item_khien_giai_khong_che": {
+      "category": "items",
+      "file": "item_khien_giai_khong_che.png",
+      "path": "/assets/ui/kenney2d/items/item_khien_giai_khong_che.png",
+      "source": "kenney_board-game-icons/PNG/Default (64px)/shield.png",
+      "tone": "light",
+      "defaultBg": "#b45309"
+    },
+    "ui_gold": {
+      "category": "ui",
+      "file": "gold.png",
+      "path": "/assets/ui/kenney2d/ui/gold.png",
+      "source": "kenney_puzzle-pack-2/PNG/Coins/coin_11.png",
+      "tone": "colored"
+    },
+    "ui_heart": {
+      "category": "ui",
+      "file": "heart.png",
+      "path": "/assets/ui/kenney2d/ui/heart.png",
+      "source": "kenney_emotes-pack/PNG/Vector/Style 8/emote_heart.png",
+      "tone": "colored"
+    },
+    "ui_heart_broken": {
+      "category": "ui",
+      "file": "heart_broken.png",
+      "path": "/assets/ui/kenney2d/ui/heart_broken.png",
+      "source": "kenney_emotes-pack/PNG/Vector/Style 8/emote_heartBroken.png",
+      "tone": "colored"
+    },
+    "ui_hearts": {
+      "category": "ui",
+      "file": "hearts.png",
+      "path": "/assets/ui/kenney2d/ui/hearts.png",
+      "source": "kenney_emotes-pack/PNG/Vector/Style 8/emote_hearts.png",
+      "tone": "colored"
+    },
+    "ui_star": {
+      "category": "ui",
+      "file": "star.png",
+      "path": "/assets/ui/kenney2d/ui/star.png",
+      "source": "kenney_puzzle-pack-2/PNG/Particles yellow/particleYellow_3.png",
+      "tone": "colored"
+    },
+    "ui_stars": {
+      "category": "ui",
+      "file": "stars.png",
+      "path": "/assets/ui/kenney2d/ui/stars.png",
+      "source": "kenney_emotes-pack/PNG/Vector/Style 8/emote_stars.png",
+      "tone": "colored"
+    },
+    "ui_crown": {
+      "category": "ui",
+      "file": "crown.png",
+      "path": "/assets/ui/kenney2d/ui/crown.png",
+      "source": "kenney_board-game-icons/PNG/Default (64px)/crown_b.png",
+      "tone": "light",
+      "defaultBg": "#b45309"
+    },
+    "ui_trophy": {
+      "category": "ui",
+      "file": "trophy.png",
+      "path": "/assets/ui/kenney2d/ui/trophy.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/trophy.png",
+      "tone": "dark"
+    },
+    "ui_book": {
+      "category": "ui",
+      "file": "book.png",
+      "path": "/assets/ui/kenney2d/ui/book.png",
+      "source": "kenney_board-game-icons/PNG/Default (64px)/book_open.png",
+      "tone": "light",
+      "defaultBg": "#0284c7"
+    },
+    "ui_lock": {
+      "category": "ui",
+      "file": "lock.png",
+      "path": "/assets/ui/kenney2d/ui/lock.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/locked.png",
+      "tone": "dark"
+    },
+    "ui_unlock": {
+      "category": "ui",
+      "file": "unlock.png",
+      "path": "/assets/ui/kenney2d/ui/unlock.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/unlocked.png",
+      "tone": "dark"
+    },
+    "ui_audio_on": {
+      "category": "ui",
+      "file": "audio_on.png",
+      "path": "/assets/ui/kenney2d/ui/audio_on.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/musicOn.png",
+      "tone": "dark"
+    },
+    "ui_audio_off": {
+      "category": "ui",
+      "file": "audio_off.png",
+      "path": "/assets/ui/kenney2d/ui/audio_off.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/musicOff.png",
+      "tone": "dark"
+    },
+    "ui_fullscreen": {
+      "category": "ui",
+      "file": "fullscreen.png",
+      "path": "/assets/ui/kenney2d/ui/fullscreen.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/larger.png",
+      "tone": "dark"
+    },
+    "ui_ready": {
+      "category": "ui",
+      "file": "ready.png",
+      "path": "/assets/ui/kenney2d/ui/ready.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/checkmark.png",
+      "tone": "dark"
+    },
+    "ui_close": {
+      "category": "ui",
+      "file": "close.png",
+      "path": "/assets/ui/kenney2d/ui/close.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/cross.png",
+      "tone": "dark"
+    },
+    "ui_roll": {
+      "category": "ui",
+      "file": "roll.png",
+      "path": "/assets/ui/kenney2d/ui/roll.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/return.png",
+      "tone": "dark"
+    },
+    "ui_xp": {
+      "category": "ui",
+      "file": "xp.png",
+      "path": "/assets/ui/kenney2d/ui/xp.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/arrowUp.png",
+      "tone": "dark"
+    },
+    "ui_sell": {
+      "category": "ui",
+      "file": "sell.png",
+      "path": "/assets/ui/kenney2d/ui/sell.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/trashcan.png",
+      "tone": "dark"
+    },
+    "ui_remover": {
+      "category": "ui",
+      "file": "remover.png",
+      "path": "/assets/ui/kenney2d/ui/remover.png",
+      "source": "kenney_cursor-pack/PNG/Outline/Double/tool_hammer.png",
+      "tone": "outlined"
+    },
+    "ui_ping": {
+      "category": "ui",
+      "file": "ping.png",
+      "path": "/assets/ui/kenney2d/ui/ping.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/target.png",
+      "tone": "dark"
+    },
+    "ui_damage_meter": {
+      "category": "ui",
+      "file": "damage_meter.png",
+      "path": "/assets/ui/kenney2d/ui/damage_meter.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/barsVertical.png",
+      "tone": "dark"
+    },
+    "ui_alert": {
+      "category": "ui",
+      "file": "alert.png",
+      "path": "/assets/ui/kenney2d/ui/alert.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/warning.png",
+      "tone": "dark"
+    },
+    "ui_question": {
+      "category": "ui",
+      "file": "question.png",
+      "path": "/assets/ui/kenney2d/ui/question.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/question.png",
+      "tone": "dark"
+    },
+    "ui_timer": {
+      "category": "ui",
+      "file": "timer.png",
+      "path": "/assets/ui/kenney2d/ui/timer.png",
+      "source": "kenney_cursor-pack/PNG/Outline/Double/busy_hourglass.png",
+      "tone": "outlined"
+    },
+    "ui_coop": {
+      "category": "ui",
+      "file": "coop.png",
+      "path": "/assets/ui/kenney2d/ui/coop.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/multiplayer.png",
+      "tone": "dark"
+    },
+    "ui_solo": {
+      "category": "ui",
+      "file": "solo.png",
+      "path": "/assets/ui/kenney2d/ui/solo.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/singleplayer.png",
+      "tone": "dark"
+    },
+    "ui_augment_hex": {
+      "category": "ui",
+      "file": "augment_hex.png",
+      "path": "/assets/ui/kenney2d/ui/augment_hex.png",
+      "source": "kenney_board-game-icons/PNG/Default (64px)/hexagon.png",
+      "tone": "light",
+      "defaultBg": "#0284c7"
+    },
+    "ui_augment_forge": {
+      "category": "ui",
+      "file": "augment_forge.png",
+      "path": "/assets/ui/kenney2d/ui/augment_forge.png",
+      "source": "kenney_cursor-pack/PNG/Outline/Double/tool_wrench.png",
+      "tone": "outlined"
+    },
+    "ui_augment_colossus": {
+      "category": "ui",
+      "file": "augment_colossus.png",
+      "path": "/assets/ui/kenney2d/ui/augment_colossus.png",
+      "source": "kenney_emotes-pack/PNG/Vector/Style 8/emote_anger.png",
+      "tone": "colored"
+    },
+    "ui_augment_emblem": {
+      "category": "ui",
+      "file": "augment_emblem.png",
+      "path": "/assets/ui/kenney2d/ui/augment_emblem.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/medal1.png",
+      "tone": "dark"
+    },
+    "ui_augment_diamond": {
+      "category": "ui",
+      "file": "augment_diamond.png",
+      "path": "/assets/ui/kenney2d/ui/augment_diamond.png",
+      "source": "kenney_game-icons-expansion/PNG/Black/2x/diamond.png",
+      "tone": "dark"
+    },
+    "ui_dots": {
+      "category": "ui",
+      "file": "dots.png",
+      "path": "/assets/ui/kenney2d/ui/dots.png",
+      "source": "kenney_emotes-pack/PNG/Vector/Style 8/emote_dots3.png",
+      "tone": "colored"
+    },
+    "ui_exclamations": {
+      "category": "ui",
+      "file": "exclamations.png",
+      "path": "/assets/ui/kenney2d/ui/exclamations.png",
+      "source": "kenney_emotes-pack/PNG/Vector/Style 8/emote_exclamations.png",
+      "tone": "colored"
+    },
+    "status_stun": {
+      "category": "ui",
+      "file": "status_stun.png",
+      "path": "/assets/ui/kenney2d/ui/status_stun.png",
+      "source": "kenney_emotes-pack/PNG/Vector/Style 8/emote_swirl.png",
+      "tone": "colored"
+    },
+    "status_poison": {
+      "category": "ui",
+      "file": "status_poison.png",
+      "path": "/assets/ui/kenney2d/ui/status_poison.png",
+      "source": "kenney_emotes-pack/PNG/Vector/Style 8/emote_cloud.png",
+      "tone": "colored"
+    },
+    "status_shield": {
+      "category": "ui",
+      "file": "status_shield.png",
+      "path": "/assets/ui/kenney2d/ui/status_shield.png",
+      "source": "kenney_board-game-icons/PNG/Default (64px)/tag_shield_1.png",
+      "tone": "light",
+      "defaultBg": "#0369a1"
+    },
+    "status_slow": {
+      "category": "ui",
+      "file": "status_slow.png",
+      "path": "/assets/ui/kenney2d/ui/status_slow.png",
+      "source": "kenney_emotes-pack/PNG/Vector/Style 8/emote_drop.png",
+      "tone": "colored"
+    },
+    "status_crit": {
+      "category": "ui",
+      "file": "status_crit.png",
+      "path": "/assets/ui/kenney2d/ui/status_crit.png",
+      "source": "kenney_board-game-icons/PNG/Default (64px)/exploding.png",
+      "tone": "light",
+      "defaultBg": "#dc2626"
+    },
+    "status_heal": {
+      "category": "ui",
+      "file": "status_heal.png",
+      "path": "/assets/ui/kenney2d/ui/status_heal.png",
+      "source": "kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/plus.png",
+      "tone": "dark"
+    },
+    "emote_happy": {
+      "category": "ui",
+      "file": "emote_happy.png",
+      "path": "/assets/ui/kenney2d/ui/emote_happy.png",
+      "source": "kenney_emotes-pack/PNG/Vector/Style 2/emote_faceHappy.png",
+      "tone": "colored"
+    },
+    "emote_laugh": {
+      "category": "ui",
+      "file": "emote_laugh.png",
+      "path": "/assets/ui/kenney2d/ui/emote_laugh.png",
+      "source": "kenney_emotes-pack/PNG/Vector/Style 2/emote_laugh.png",
+      "tone": "colored"
+    },
+    "emote_heart": {
+      "category": "ui",
+      "file": "emote_heart.png",
+      "path": "/assets/ui/kenney2d/ui/emote_heart.png",
+      "source": "kenney_emotes-pack/PNG/Vector/Style 2/emote_heart.png",
+      "tone": "colored"
+    },
+    "emote_star": {
+      "category": "ui",
+      "file": "emote_star.png",
+      "path": "/assets/ui/kenney2d/ui/emote_star.png",
+      "source": "kenney_emotes-pack/PNG/Vector/Style 2/emote_star.png",
+      "tone": "colored"
+    },
+    "emote_alert": {
+      "category": "ui",
+      "file": "emote_alert.png",
+      "path": "/assets/ui/kenney2d/ui/emote_alert.png",
+      "source": "kenney_emotes-pack/PNG/Vector/Style 2/emote_alert.png",
+      "tone": "colored"
+    },
+    "emote_sad": {
+      "category": "ui",
+      "file": "emote_sad.png",
+      "path": "/assets/ui/kenney2d/ui/emote_sad.png",
+      "source": "kenney_emotes-pack/PNG/Vector/Style 2/emote_faceSad.png",
+      "tone": "colored"
+    }
+  }
+}

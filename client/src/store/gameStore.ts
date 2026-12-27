@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { DamageMeterEntry, OwnedUnit, RoomStateSnapshot, ShopSlot } from '@ebt/shared';
+import type { DamageMeterEntry, IconKey, OwnedUnit, RoomStateSnapshot, ShopSlot } from '@ebt/shared';
 
 export type ConnStatus = 'connecting' | 'waking' | 'connected' | 'disconnected' | 'error';
 export type CodexTab = 'beasts' | 'traits' | 'items' | 'rules';
@@ -9,7 +9,7 @@ export interface BannerData {
   title: string;
   subtitle: string;
   color: string;
-  emote: string;
+  icon: IconKey;
 }
 
 export interface HoveredUnitInfo {

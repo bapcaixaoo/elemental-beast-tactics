@@ -3,7 +3,7 @@ import { AVATAR_DEFS } from '@ebt/shared';
 import { useGameStore } from '../store/gameStore';
 import { NetClient } from '../net/NetClient';
 import { AudioManager } from '../audio/AudioManager';
-import { EmoteIcon } from './EmoteIcon';
+import { GameIcon } from './components/GameIcon';
 
 export function LobbyOverlay() {
   const roomState = useGameStore((s) => s.roomState);
@@ -60,7 +60,7 @@ export function LobbyOverlay() {
     return (
       <div className="ebt-modal-backdrop">
         <div className="panel" style={{ padding: 26, textAlign: 'center', maxWidth: 400 }}>
-          <EmoteIcon name="emote_stars" size={40} />
+          <GameIcon name="ui_stars" size={40} />
           <h2 style={{ margin: '8px 0 6px', color: '#0284c7' }}>Cờ Thú Nguyên Tố 3D</h2>
           <p style={{ margin: 0, color: '#334155', fontSize: 13 }}>
             {wakeMessage || 'Đang kết nối tới đấu trường Hex...'}
@@ -76,7 +76,7 @@ export function LobbyOverlay() {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <div>
             <h1 style={{ margin: 0, fontSize: 23, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <EmoteIcon name="emote_stars" size={26} />
+              <GameIcon name="ui_stars" size={26} />
               <span style={{ color: '#0284c7' }}>CỜ THÚ</span>
               <span style={{ color: '#d97706' }}>NGUYÊN TỐ 3D</span>
             </h1>
@@ -88,16 +88,16 @@ export function LobbyOverlay() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             {hallOfFame.finalBossClears > 0 && (
               <div className="ebt-highscore-chip" style={{ background: '#fae8ff', borderColor: '#c026d3', color: '#86198f' }}>
-                <EmoteIcon name="emote_stars" size={14} /> Clear Lv.25 ×{hallOfFame.finalBossClears}
+                <GameIcon name="ui_crown" size={14} tint="#a21caf" /> Clear Lv.25 ×{hallOfFame.finalBossClears}
               </div>
             )}
             {highScore > 0 && (
               <div className="ebt-highscore-chip">
-                <EmoteIcon name="emote_star" size={14} /> Kỷ Lục: Lv.{highScore}
+                <GameIcon name="ui_trophy" size={14} /> Kỷ Lục: Lv.{highScore}
               </div>
             )}
             <button className="btn" onClick={() => setCodexOpen(true)} style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-              <EmoteIcon name="emote_idea" size={16} /> Bách Khoa [B]
+              <GameIcon name="ui_book" size={16} tint="#0284c7" /> Bách Khoa [B]
             </button>
           </div>
         </div>
@@ -126,14 +126,16 @@ export function LobbyOverlay() {
                 NetClient.send({ type: 'start_solo' });
               }}
             >
-              <EmoteIcon name="emote_star" size={16} /> Bắt Đầu Solo Vô Hạn
+              <GameIcon name="ui_solo" size={16} /> Bắt Đầu Solo Vô Hạn
             </button>
           </div>
 
           {/* Co-op 2P */}
           <div className="ebt-lobby-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span className="ebt-micro-label">CO-OP 2 NGƯỜI</span>
+              <span className="ebt-micro-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <GameIcon name="ui_coop" size={14} /> CO-OP 2 NGƯỜI
+              </span>
               {roomState?.mode === 'coop' && (
                 <span style={{ color: '#b45309', fontWeight: 900, letterSpacing: 1.5, fontSize: 13 }}>
                   {roomState.roomId}

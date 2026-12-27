@@ -207,13 +207,100 @@ const KENNEY_PACKS = [
 
 const KENNEY_SKYBOXES = ['skybox-day.png', 'skybox-morning.png', 'skybox-night.png'];
 
-const KENNEY_EMOTES_STYLE2 = [
-  'emote__.png', 'emote_alert.png', 'emote_anger.png', 'emote_bars.png', 'emote_cash.png',
-  'emote_circle.png', 'emote_cloud.png', 'emote_cross.png', 'emote_dots1.png', 'emote_dots2.png',
-  'emote_dots3.png', 'emote_drop.png', 'emote_drops.png', 'emote_exclamation.png', 'emote_exclamations.png',
-  'emote_faceAngry.png', 'emote_faceHappy.png', 'emote_faceSad.png', 'emote_heart.png', 'emote_heartBroken.png',
-  'emote_hearts.png', 'emote_idea.png', 'emote_laugh.png', 'emote_music.png', 'emote_question.png',
-  'emote_sleep.png', 'emote_sleeps.png', 'emote_star.png', 'emote_stars.png', 'emote_swirl.png',
+const KENNEY_2D_ICONS = [
+  // A. 13 Traits (7 Origins + 6 Elements)
+  { key: 'trait_dino', category: 'traits', file: 'trait_dino.png', source: 'kenney_board-game-icons/PNG/Default (64px)/skull.png', tone: 'light', defaultBg: '#dc2626' },
+  { key: 'trait_ocean', category: 'traits', file: 'trait_ocean.png', source: 'kenney_emotes-pack/PNG/Vector/Style 8/emote_drops.png', tone: 'colored', defaultBg: '#0e3a53' },
+  { key: 'trait_jungle', category: 'traits', file: 'trait_jungle.png', source: 'kenney_board-game-icons/PNG/Default (64px)/chess_knight.png', tone: 'light', defaultBg: '#059669' },
+  { key: 'trait_butterfly', category: 'traits', file: 'trait_butterfly.png', source: 'kenney_puzzle-pack-2/PNG/Tiles pink/tilePink_67.png', tone: 'colored', defaultBg: '#4a044e' },
+  { key: 'trait_sky', category: 'traits', file: 'trait_sky.png', source: 'kenney_board-game-icons/PNG/Default (64px)/award.png', tone: 'light', defaultBg: '#2563eb' },
+  { key: 'trait_plains', category: 'traits', file: 'trait_plains.png', source: 'kenney_board-game-icons/PNG/Default (64px)/resource_wheat.png', tone: 'light', defaultBg: '#b45309' },
+  { key: 'trait_cartoon', category: 'traits', file: 'trait_cartoon.png', source: 'kenney_board-game-icons/PNG/Default (64px)/puzzle.png', tone: 'light', defaultBg: '#db2777' },
+  { key: 'trait_fire', category: 'traits', file: 'trait_fire.png', source: 'kenney_board-game-icons/PNG/Default (64px)/fire.png', tone: 'light', defaultBg: '#ea580c' },
+  { key: 'trait_ice', category: 'traits', file: 'trait_ice.png', source: 'kenney_puzzle-pack-2/PNG/Particles blue/particleBlue_6.png', tone: 'colored', defaultBg: '#0c4a6e' },
+  { key: 'trait_lightning', category: 'traits', file: 'trait_lightning.png', source: 'kenney_emotes-pack/PNG/Vector/Style 8/emote_alert.png', tone: 'colored', defaultBg: '#1e293b' },
+  { key: 'trait_poison', category: 'traits', file: 'trait_poison.png', source: 'kenney_board-game-icons/PNG/Default (64px)/flask_full.png', tone: 'light', defaultBg: '#15803d' },
+  { key: 'trait_shadow', category: 'traits', file: 'trait_shadow.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/White/2x/contrast.png', tone: 'light', defaultBg: '#6b21a8' },
+  { key: 'trait_holy', category: 'traits', file: 'trait_holy.png', source: 'kenney_puzzle-pack-2/PNG/Particles yellow/particleYellow_6.png', tone: 'colored', defaultBg: '#713f12' },
+
+  // B. 6 Base Components
+  { key: 'sigil_lua', category: 'items', file: 'sigil_lua.png', source: 'kenney_puzzle-pack-2/PNG/Tiles orange/tileOrange_69.png', tone: 'colored', defaultBg: '#7c2d12' },
+  { key: 'sigil_bang', category: 'items', file: 'sigil_bang.png', source: 'kenney_puzzle-pack-2/PNG/Tiles blue/tileBlue_63.png', tone: 'colored', defaultBg: '#0c4a6e' },
+  { key: 'sigil_set', category: 'items', file: 'sigil_set.png', source: 'kenney_puzzle-pack-2/PNG/Tiles yellow/tileYellow_67.png', tone: 'colored', defaultBg: '#713f12' },
+  { key: 'sigil_doc', category: 'items', file: 'sigil_doc.png', source: 'kenney_board-game-icons/PNG/Default (64px)/flask_half.png', tone: 'light', defaultBg: '#15803d' },
+  { key: 'sigil_toi', category: 'items', file: 'sigil_toi.png', source: 'kenney_puzzle-pack-2/PNG/Tiles black/tileBlack_64.png', tone: 'colored', defaultBg: '#4c1d95' },
+  { key: 'sigil_sang', category: 'items', file: 'sigil_sang.png', source: 'kenney_puzzle-pack-2/PNG/Tiles yellow/tileYellow_65.png', tone: 'colored', defaultBg: '#854d0e' },
+
+  // C. 21 Combined Items
+  { key: 'item_kiem_lua_bang', category: 'items', file: 'item_kiem_lua_bang.png', source: 'kenney_cursor-pack/PNG/Outline/Double/tool_sword_a.png', tone: 'outlined', defaultBg: '#ea580c' },
+  { key: 'item_dao_tang_toc', category: 'items', file: 'item_dao_tang_toc.png', source: 'kenney_cursor-pack/PNG/Outline/Double/tool_axe_single.png', tone: 'outlined', defaultBg: '#d97706' },
+  { key: 'item_gay_dot_doc', category: 'items', file: 'item_gay_dot_doc.png', source: 'kenney_cursor-pack/PNG/Outline/Double/tool_torch.png', tone: 'outlined', defaultBg: '#65a30d' },
+  { key: 'item_kiem_hut_mau', category: 'items', file: 'item_kiem_hut_mau.png', source: 'kenney_board-game-icons/PNG/Default (64px)/sword.png', tone: 'light', defaultBg: '#dc2626' },
+  { key: 'item_ao_giap_lua', category: 'items', file: 'item_ao_giap_lua.png', source: 'kenney_board-game-icons/PNG/Default (64px)/campfire.png', tone: 'light', defaultBg: '#c2410c' },
+  { key: 'item_khien_giat_set', category: 'items', file: 'item_khien_giat_set.png', source: 'kenney_board-game-icons/PNG/Default (64px)/dice_shield.png', tone: 'light', defaultBg: '#0284c7' },
+  { key: 'item_tim_hoi_mau', category: 'items', file: 'item_tim_hoi_mau.png', source: 'kenney_puzzle-pack-2/PNG/Tiles green/tileGreen_71.png', tone: 'colored', defaultBg: '#064e3b' },
+  { key: 'item_gang_khang_choang', category: 'items', file: 'item_gang_khang_choang.png', source: 'kenney_cursor-pack/PNG/Outline/Double/gauntlet_default.png', tone: 'outlined', defaultBg: '#6366f1' },
+  { key: 'item_giap_khien_bang', category: 'items', file: 'item_giap_khien_bang.png', source: 'kenney_board-game-icons/PNG/Default (64px)/tag_shield.png', tone: 'light', defaultBg: '#0369a1' },
+  { key: 'item_truong_set_doc', category: 'items', file: 'item_truong_set_doc.png', source: 'kenney_cursor-pack/PNG/Outline/Double/tool_wand.png', tone: 'outlined', defaultBg: '#84cc16' },
+  { key: 'item_no_xuyen_giap', category: 'items', file: 'item_no_xuyen_giap.png', source: 'kenney_cursor-pack/PNG/Outline/Double/tool_bow.png', tone: 'outlined', defaultBg: '#9333ea' },
+  { key: 'item_giay_tang_toc', category: 'items', file: 'item_giay_tang_toc.png', source: 'kenney_cursor-pack/PNG/Outline/Double/boot.png', tone: 'outlined', defaultBg: '#ca8a04' },
+  { key: 'item_cau_phep_chi_mang', category: 'items', file: 'item_cau_phep_chi_mang.png', source: 'kenney_puzzle-pack-2/PNG/Balls/Blue/ballBlue_01.png', tone: 'colored', defaultBg: '#581c87' },
+  { key: 'item_chen_hoi_mau', category: 'items', file: 'item_chen_hoi_mau.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/White/2x/trophy.png', tone: 'light', defaultBg: '#15803d' },
+  { key: 'item_vuong_mien_toan_nang', category: 'items', file: 'item_vuong_mien_toan_nang.png', source: 'kenney_board-game-icons/PNG/Default (64px)/crown_a.png', tone: 'light', defaultBg: '#b45309' },
+  { key: 'item_dai_kiem_lua', category: 'items', file: 'item_dai_kiem_lua.png', source: 'kenney_cursor-pack/PNG/Outline/Double/tool_sword_b.png', tone: 'outlined', defaultBg: '#dc2626' },
+  { key: 'item_giap_bang_phan_don', category: 'items', file: 'item_giap_bang_phan_don.png', source: 'kenney_board-game-icons/PNG/Default (64px)/chess_rook.png', tone: 'light', defaultBg: '#0284c7' },
+  { key: 'item_riu_set_lien_hoan', category: 'items', file: 'item_riu_set_lien_hoan.png', source: 'kenney_cursor-pack/PNG/Outline/Double/tool_axe.png', tone: 'outlined', defaultBg: '#ca8a04' },
+  { key: 'item_bom_doc_phep', category: 'items', file: 'item_bom_doc_phep.png', source: 'kenney_cursor-pack/PNG/Outline/Double/tool_bomb.png', tone: 'outlined', defaultBg: '#16a34a' },
+  { key: 'item_luoi_hai_ket_lieu', category: 'items', file: 'item_luoi_hai_ket_lieu.png', source: 'kenney_cursor-pack/PNG/Outline/Double/tool_pickaxe.png', tone: 'outlined', defaultBg: '#7c3aed' },
+  { key: 'item_khien_giai_khong_che', category: 'items', file: 'item_khien_giai_khong_che.png', source: 'kenney_board-game-icons/PNG/Default (64px)/shield.png', tone: 'light', defaultBg: '#b45309' },
+
+  // D. 46 UI, Status & Quick Emotes
+  { key: 'ui_gold', category: 'ui', file: 'gold.png', source: 'kenney_puzzle-pack-2/PNG/Coins/coin_11.png', tone: 'colored' },
+  { key: 'ui_heart', category: 'ui', file: 'heart.png', source: 'kenney_emotes-pack/PNG/Vector/Style 8/emote_heart.png', tone: 'colored' },
+  { key: 'ui_heart_broken', category: 'ui', file: 'heart_broken.png', source: 'kenney_emotes-pack/PNG/Vector/Style 8/emote_heartBroken.png', tone: 'colored' },
+  { key: 'ui_hearts', category: 'ui', file: 'hearts.png', source: 'kenney_emotes-pack/PNG/Vector/Style 8/emote_hearts.png', tone: 'colored' },
+  { key: 'ui_star', category: 'ui', file: 'star.png', source: 'kenney_puzzle-pack-2/PNG/Particles yellow/particleYellow_3.png', tone: 'colored' },
+  { key: 'ui_stars', category: 'ui', file: 'stars.png', source: 'kenney_emotes-pack/PNG/Vector/Style 8/emote_stars.png', tone: 'colored' },
+  { key: 'ui_crown', category: 'ui', file: 'crown.png', source: 'kenney_board-game-icons/PNG/Default (64px)/crown_b.png', tone: 'light', defaultBg: '#b45309' },
+  { key: 'ui_trophy', category: 'ui', file: 'trophy.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/trophy.png', tone: 'dark' },
+  { key: 'ui_book', category: 'ui', file: 'book.png', source: 'kenney_board-game-icons/PNG/Default (64px)/book_open.png', tone: 'light', defaultBg: '#0284c7' },
+  { key: 'ui_lock', category: 'ui', file: 'lock.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/locked.png', tone: 'dark' },
+  { key: 'ui_unlock', category: 'ui', file: 'unlock.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/unlocked.png', tone: 'dark' },
+  { key: 'ui_audio_on', category: 'ui', file: 'audio_on.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/musicOn.png', tone: 'dark' },
+  { key: 'ui_audio_off', category: 'ui', file: 'audio_off.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/musicOff.png', tone: 'dark' },
+  { key: 'ui_fullscreen', category: 'ui', file: 'fullscreen.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/larger.png', tone: 'dark' },
+  { key: 'ui_ready', category: 'ui', file: 'ready.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/checkmark.png', tone: 'dark' },
+  { key: 'ui_close', category: 'ui', file: 'close.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/cross.png', tone: 'dark' },
+  { key: 'ui_roll', category: 'ui', file: 'roll.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/return.png', tone: 'dark' },
+  { key: 'ui_xp', category: 'ui', file: 'xp.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/arrowUp.png', tone: 'dark' },
+  { key: 'ui_sell', category: 'ui', file: 'sell.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/trashcan.png', tone: 'dark' },
+  { key: 'ui_remover', category: 'ui', file: 'remover.png', source: 'kenney_cursor-pack/PNG/Outline/Double/tool_hammer.png', tone: 'outlined' },
+  { key: 'ui_ping', category: 'ui', file: 'ping.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/target.png', tone: 'dark' },
+  { key: 'ui_damage_meter', category: 'ui', file: 'damage_meter.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/barsVertical.png', tone: 'dark' },
+  { key: 'ui_alert', category: 'ui', file: 'alert.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/warning.png', tone: 'dark' },
+  { key: 'ui_question', category: 'ui', file: 'question.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/question.png', tone: 'dark' },
+  { key: 'ui_timer', category: 'ui', file: 'timer.png', source: 'kenney_cursor-pack/PNG/Outline/Double/busy_hourglass.png', tone: 'outlined' },
+  { key: 'ui_coop', category: 'ui', file: 'coop.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/multiplayer.png', tone: 'dark' },
+  { key: 'ui_solo', category: 'ui', file: 'solo.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/singleplayer.png', tone: 'dark' },
+  { key: 'ui_augment_hex', category: 'ui', file: 'augment_hex.png', source: 'kenney_board-game-icons/PNG/Default (64px)/hexagon.png', tone: 'light', defaultBg: '#0284c7' },
+  { key: 'ui_augment_forge', category: 'ui', file: 'augment_forge.png', source: 'kenney_cursor-pack/PNG/Outline/Double/tool_wrench.png', tone: 'outlined' },
+  { key: 'ui_augment_colossus', category: 'ui', file: 'augment_colossus.png', source: 'kenney_emotes-pack/PNG/Vector/Style 8/emote_anger.png', tone: 'colored' },
+  { key: 'ui_augment_emblem', category: 'ui', file: 'augment_emblem.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/medal1.png', tone: 'dark' },
+  { key: 'ui_augment_diamond', category: 'ui', file: 'augment_diamond.png', source: 'kenney_game-icons-expansion/PNG/Black/2x/diamond.png', tone: 'dark' },
+  { key: 'ui_dots', category: 'ui', file: 'dots.png', source: 'kenney_emotes-pack/PNG/Vector/Style 8/emote_dots3.png', tone: 'colored' },
+  { key: 'ui_exclamations', category: 'ui', file: 'exclamations.png', source: 'kenney_emotes-pack/PNG/Vector/Style 8/emote_exclamations.png', tone: 'colored' },
+  { key: 'status_stun', category: 'ui', file: 'status_stun.png', source: 'kenney_emotes-pack/PNG/Vector/Style 8/emote_swirl.png', tone: 'colored' },
+  { key: 'status_poison', category: 'ui', file: 'status_poison.png', source: 'kenney_emotes-pack/PNG/Vector/Style 8/emote_cloud.png', tone: 'colored' },
+  { key: 'status_shield', category: 'ui', file: 'status_shield.png', source: 'kenney_board-game-icons/PNG/Default (64px)/tag_shield_1.png', tone: 'light', defaultBg: '#0369a1' },
+  { key: 'status_slow', category: 'ui', file: 'status_slow.png', source: 'kenney_emotes-pack/PNG/Vector/Style 8/emote_drop.png', tone: 'colored' },
+  { key: 'status_crit', category: 'ui', file: 'status_crit.png', source: 'kenney_board-game-icons/PNG/Default (64px)/exploding.png', tone: 'light', defaultBg: '#dc2626' },
+  { key: 'status_heal', category: 'ui', file: 'status_heal.png', source: 'kenney_game-icons-expansion/Game icons (base)/PNG/Black/2x/plus.png', tone: 'dark' },
+  { key: 'emote_happy', category: 'ui', file: 'emote_happy.png', source: 'kenney_emotes-pack/PNG/Vector/Style 2/emote_faceHappy.png', tone: 'colored' },
+  { key: 'emote_laugh', category: 'ui', file: 'emote_laugh.png', source: 'kenney_emotes-pack/PNG/Vector/Style 2/emote_laugh.png', tone: 'colored' },
+  { key: 'emote_heart', category: 'ui', file: 'emote_heart.png', source: 'kenney_emotes-pack/PNG/Vector/Style 2/emote_heart.png', tone: 'colored' },
+  { key: 'emote_star', category: 'ui', file: 'emote_star.png', source: 'kenney_emotes-pack/PNG/Vector/Style 2/emote_star.png', tone: 'colored' },
+  { key: 'emote_alert', category: 'ui', file: 'emote_alert.png', source: 'kenney_emotes-pack/PNG/Vector/Style 2/emote_alert.png', tone: 'colored' },
+  { key: 'emote_sad', category: 'ui', file: 'emote_sad.png', source: 'kenney_emotes-pack/PNG/Vector/Style 2/emote_faceSad.png', tone: 'colored' },
 ];
 
 const KENNEY_UI_AUDIO = [
@@ -883,16 +970,75 @@ function syncKenney() {
       }
     }
   }
-  // Emotes (30 Vector Style 2 PNGs)
-  for (const em of KENNEY_EMOTES_STYLE2) {
-    const src = path.join(SHARED_ASSETS, 'kenney_raw/kenney_emotes-pack/PNG/Vector/Style 2', em);
-    const dst = path.join(PUBLIC_ASSETS, 'ui/emotes', em);
-    if (!fs.existsSync(src)) throw new Error(`Missing emote: ${src}`);
-    ensureDir(path.dirname(dst));
-    fs.copyFileSync(src, dst);
-    count++;
+  // Remove legacy ui/emotes directory if present
+  const legacyEmotesDir = path.join(PUBLIC_ASSETS, 'ui/emotes');
+  if (fs.existsSync(legacyEmotesDir)) {
+    fs.rmSync(legacyEmotesDir, { recursive: true, force: true });
+    console.log('  Removed legacy client/public/assets/ui/emotes/ directory.');
   }
-  console.log(`  Copied ${count} Kenney prop/emote files (isolated colormap.png per pack).`);
+
+  // Sync curated 2D icons from shared_assets/kenney_2D_raw -> client/public/assets/ui/kenney2d/{traits,items,ui}/
+  const kenney2dRoot = path.join(PUBLIC_ASSETS, 'ui/kenney2d');
+  const expectedFiles = new Set();
+  const manifestIcons = {};
+  let iconBytes = 0;
+
+  for (const item of KENNEY_2D_ICONS) {
+    const src = path.join(SHARED_ASSETS, 'kenney_2D_raw', item.source);
+    const dst = path.join(kenney2dRoot, item.category, item.file);
+    if (!fs.existsSync(src)) {
+      throw new Error(`Missing kenney_2D_raw icon: ${src}`);
+    }
+    const raw = fs.readFileSync(src);
+    if (raw.length < 8 || raw[0] !== 0x89 || raw[1] !== 0x50 || raw[2] !== 0x4e || raw[3] !== 0x47) {
+      throw new Error(`Invalid PNG header for kenney_2D_raw icon: ${src}`);
+    }
+    ensureDir(path.dirname(dst));
+    fs.writeFileSync(dst, raw);
+    expectedFiles.add(`${item.category}/${item.file}`);
+    iconBytes += raw.length;
+    count++;
+
+    manifestIcons[item.key] = {
+      category: item.category,
+      file: item.file,
+      path: `/assets/ui/kenney2d/${item.category}/${item.file}`,
+      source: item.source,
+      tone: item.tone,
+      ...(item.defaultBg ? { defaultBg: item.defaultBg } : {}),
+    };
+  }
+
+  // Prune any orphan PNGs in kenney2d/{traits,items,ui}/
+  for (const cat of ['traits', 'items', 'ui']) {
+    const catDir = path.join(kenney2dRoot, cat);
+    if (!fs.existsSync(catDir)) continue;
+    for (const f of fs.readdirSync(catDir)) {
+      if (!expectedFiles.has(`${cat}/${f}`)) {
+        fs.unlinkSync(path.join(catDir, f));
+      }
+    }
+  }
+
+  const iconsManifestPath = path.join(kenney2dRoot, 'icons-manifest.json');
+  fs.writeFileSync(
+    iconsManifestPath,
+    JSON.stringify(
+      {
+        generatedAt: new Date().toISOString(),
+        count: KENNEY_2D_ICONS.length,
+        totalBytes: iconBytes,
+        totalKB: +(iconBytes / 1024).toFixed(1),
+        icons: manifestIcons,
+      },
+      null,
+      2
+    ),
+    'utf8'
+  );
+  console.log(
+    `  Copied ${count} Kenney prop/2D-icon files (${KENNEY_2D_ICONS.length} kenney_2D_raw icons, ${(iconBytes / 1024).toFixed(1)} KB -> icons-manifest.json).`
+  );
 }
 
 function syncVfx() {

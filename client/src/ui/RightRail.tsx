@@ -1,17 +1,8 @@
-import { AUGMENT_DEFS, BEAST_DEFS, DAMAGE_TYPE_META } from '@ebt/shared';
+import { AUGMENT_DEFS, BEAST_DEFS, DAMAGE_TYPE_META, QUICK_EMOTE_KEYS } from '@ebt/shared';
 import { useGameStore } from '../store/gameStore';
 import { NetClient } from '../net/NetClient';
 import { AudioManager } from '../audio/AudioManager';
-import { EmoteIcon } from './EmoteIcon';
-
-const QUICK_EMOTES = [
-  'emote_faceHappy',
-  'emote_laugh',
-  'emote_heart',
-  'emote_star',
-  'emote_alert',
-  'emote_faceSad',
-];
+import { GameIcon } from './components/GameIcon';
 
 /** Minimalist Right Rail: Augment icon pills, collapsible Damage Meter, 6 quick Kenney Emotes */
 export function RightRail() {
@@ -48,7 +39,7 @@ export function RightRail() {
                 }
                 onMouseLeave={() => setHoveredTooltip(null)}
               >
-                <EmoteIcon name={def.emote} size={18} />
+                <GameIcon name={def.icon} size={18} />
               </div>
             );
           })}
@@ -62,7 +53,7 @@ export function RightRail() {
           onClick={() => setShowDamageMeter(!showDamageMeter)}
         >
           <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <EmoteIcon name="emote_bars" size={14} />
+            <GameIcon name="ui_damage_meter" size={14} />
             <span>DMG</span>
           </span>
           <span style={{ fontSize: 10, color: '#475569' }}>{showDamageMeter ? '−' : '+'}</span>
@@ -120,16 +111,16 @@ export function RightRail() {
 
       {/* 6 Quick Kenney Emotes */}
       <div className="panel ebt-emote-strip ebt-interactive">
-        {QUICK_EMOTES.map((em) => (
+        {QUICK_EMOTE_KEYS.map((em) => (
           <button
             key={em}
             className="btn ebt-emote-btn"
             onClick={() => {
-              NetClient.send({ type: 'send_emote', emoteId: `${em}.png` });
+              NetClient.send({ type: 'send_emote', emoteId: em });
               AudioManager.playSfx('ui_click');
             }}
           >
-            <EmoteIcon name={em} size={18} />
+            <GameIcon name={em} size={18} />
           </button>
         ))}
       </div>

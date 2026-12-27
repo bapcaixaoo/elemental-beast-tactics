@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ALL_TRAITS, BEAST_DEFS, DAMAGE_TYPE_META, ELEMENTAL_HEX_DEFS, ITEM_DEFS, combineSigils, isSigil } from '@ebt/shared';
+import { ALL_TRAITS, BEAST_DEFS, DAMAGE_TYPE_META, ELEMENTAL_HEX_DEFS, ITEM_DEFS, combineSigils, isSigil, type IconKey } from '@ebt/shared';
 import { resetGameStore, useGameStore } from './store/gameStore';
 import { EngineController } from './engine/EngineController';
 import { NetClient } from './net/NetClient';
@@ -12,8 +12,7 @@ import { BottomDock } from './ui/BottomDock';
 import { AugmentModal } from './ui/AugmentModal';
 import { CodexModal } from './ui/CodexModal';
 import { MatchSummaryModal } from './ui/MatchSummaryModal';
-import { EmoteIcon } from './ui/EmoteIcon';
-import { TraitIcon } from './ui/TraitIcon';
+import { GameIcon } from './ui/components/GameIcon';
 
 export function App() {
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
@@ -86,7 +85,7 @@ export function App() {
       {banner && (
         <div key={banner.id} className="ebt-banner" style={{ borderColor: banner.color }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: 16, fontWeight: 900, color: banner.color }}>
-            <EmoteIcon name={banner.emote} size={22} />
+            <GameIcon name={banner.icon} size={22} />
             <span>{banner.title}</span>
           </div>
           <div style={{ fontSize: 11.5, color: '#334155', marginTop: 2 }}>{banner.subtitle}</div>
@@ -95,7 +94,7 @@ export function App() {
 
       {toastError && (
         <div className="ebt-toast">
-          <EmoteIcon name="emote_alert" size={15} /> {toastError}
+          <GameIcon name="ui_alert" size={15} invert /> {toastError}
         </div>
       )}
 
@@ -105,7 +104,7 @@ export function App() {
         const sIdx = hoveredUnit.unit.star - 1;
         const me = roomState ? roomState.players[roomState.mySide] : null;
         const heldItem = draggingItemIndex !== null && me ? me.items[draggingItemIndex] : null;
-        let combineNotice: { ok: boolean; text: string; color: string } | null = null;
+        let combineNotice: { ok: boolean; icon: IconKey; text: string; color: string } | null = null;
         if (heldItem && isSigil(heldItem)) {
           const existingSigil = hoveredUnit.unit.items.find((it) => isSigil(it));
           if (existingSigil) {
@@ -114,7 +113,8 @@ export function App() {
               const cdef = ITEM_DEFS[cid];
               combineNotice = {
                 ok: true,
-                text: `SẼ GHÉP: ${cdef.icon} ${cdef.name} (${cdef.statsLabel})`,
+                icon: cdef.icon,
+                text: `SẼ GHÉP: ${cdef.name} (${cdef.statsLabel})`,
                 color: cdef.color,
               };
             }
@@ -124,6 +124,8 @@ export function App() {
           hoveredUnit.unit.location === 'board' && roomState
             ? roomState.elementalHexes.find((h) => h.col === hoveredUnit.unit.col && h.row === hoveredUnit.unit.row)
             : null;
+        const originTrait = ALL_TRAITS[def.origin];
+        const elemTrait = ALL_TRAITS[def.element];
 
         return (
           <div
@@ -135,8 +137,9 @@ export function App() {
             }}
           >
             {combineNotice && (
-              <div style={{ marginBottom: 5, padding: '3px 6px', borderRadius: 5, fontSize: 10.5, fontWeight: 800, background: 'rgba(254,240,138,0.55)', border: `1px solid ${combineNotice.color}`, color: '#713f12' }}>
-                {combineNotice.text}
+              <div style={{ marginBottom: 5, padding: '3px 6px', borderRadius: 5, fontSize: 10.5, fontWeight: 800, background: 'rgba(254,240,138,0.55)', border: `1px solid ${combineNotice.color}`, color: '#713f12', display: 'flex', alignItems: 'center', gap: 5 }}>
+                <GameIcon name={combineNotice.icon} size={16} tint={combineNotice.color} badge />
+                <span>{combineNotice.text}</span>
               </div>
             )}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 5, fontWeight: 800, fontSize: 12.5 }}>
@@ -147,8 +150,8 @@ export function App() {
               </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10.5, color: '#0369a1', marginTop: 2 }}>
-              <TraitIcon id={def.origin} size={13} /> {ALL_TRAITS[def.origin].name}
-              <TraitIcon id={def.element} size={13} /> {ALL_TRAITS[def.element].name}
+              <GameIcon name={originTrait.icon} size={15} tint={originTrait.color} badge /> {originTrait.name}
+              <GameIcon name={elemTrait.icon} size={15} tint={elemTrait.color} badge /> {elemTrait.name}
               <span>· Tầm {def.range}</span>
             </div>
             <div style={{ fontSize: 10.5, fontWeight: 700, color: DAMAGE_TYPE_META[def.damageType].color, marginTop: 2 }}>
@@ -166,8 +169,17 @@ export function App() {
               </div>
             )}
             {hoveredUnit.unit.items.length > 0 && (
-              <div style={{ marginTop: 4, fontSize: 10.5 }}>
-                Đang đeo: {hoveredUnit.unit.items.map((id) => `${ITEM_DEFS[id].icon} ${ITEM_DEFS[id].name}`).join(', ')}
+              <div style={{ marginTop: 5, fontSize: 10.5, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 4 }}>
+                <span style={{ fontWeight: 700 }}>Đang đeo:</span>
+                {hoveredUnit.unit.items.map((id, i) => {
+                  const idef = ITEM_DEFS[id];
+                  return (
+                    <span key={`${id}_${i}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                      <GameIcon name={idef.icon} size={15} tint={idef.color} badge />
+                      <span>{idef.name}</span>
+                    </span>
+                  );
+                })}
               </div>
             )}
           </div>

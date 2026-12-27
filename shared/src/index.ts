@@ -1,5 +1,6 @@
 export * from './constants.js';
 export * from './hexMath.js';
+export * from './defs/icons.js';
 export * from './defs/traits.js';
 export * from './defs/items.js';
 export * from './defs/augments.js';

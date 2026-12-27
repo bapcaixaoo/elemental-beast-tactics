@@ -7,6 +7,7 @@ import {
   BEAST_SCALE_GLOBAL,
   BENCH_Z,
   HEX_RADIUS,
+  ICON_DEFS,
   ITEM_DEFS,
   LOW_HP_WARNING,
   PREP_YAW_ALLY,
@@ -17,10 +18,12 @@ import {
   UNIT_FLAG,
   benchToWorld,
   getBeastModel,
+  getIconPath,
   hexToWorld,
   shortestAngleDelta,
   type CombatEvent,
   type CombatFrameSnapshot,
+  type IconKey,
   type ItemId,
   type RoomStateSnapshot,
   type Side,
@@ -71,6 +74,7 @@ interface ActorState {
   overlayEl: HTMLDivElement;
   lastStarText: string;
   lastItemText: string;
+  lastStatusKey: string;
   lastHpPct: number;
   lastTrailPct: number;
   lastShieldPct: number;
@@ -345,7 +349,7 @@ export class EngineController {
 
     if (isLowHp && !this.lastLowHp) {
       this.lastLowHp = true;
-      this.pushBanner('BÁO ĐỘNG ĐỎ!', 'HP đội dưới 25 — Cố thủ sống sót!', '#ef4444', 'emote_heartBroken');
+      this.pushBanner('BÁO ĐỘNG ĐỎ!', 'HP đội dưới 25 — Cố thủ sống sót!', '#ef4444', 'ui_heart_broken');
       this.triggerShake(0.28, 0.2);
     } else if (!isLowHp) {
       this.lastLowHp = false;
@@ -357,18 +361,18 @@ export class EngineController {
       AudioManager.playBgmForState(state.phase, state.level, state.isBossLevel || state.isFinalBoss, isLowHp);
 
       if (state.phase === 'prep' && state.level === 1) {
-        this.pushBanner(mod.name, mod.desc, mod.color, mod.emote);
+        this.pushBanner(mod.name, mod.desc, mod.color, mod.icon);
       } else if (state.phase === 'prep' && state.isFinalBoss) {
         this.pushBanner(
           'VÒNG CUỐI SIÊU KHÓ — LEVEL 25!',
           'ĐẠI CHIẾN THẦN THÚ TỐI THƯỢNG (28 SLOT) — Toàn đội dốc toàn lực!',
           '#e11d48',
-          'emote_exclamations'
+          'ui_crown'
         );
         this.triggerShake(0.42, 0.35);
         AudioManager.playSfx('sfx_warning');
       } else if (state.phase === 'prep' && state.isBossLevel && state.bossTitle) {
-        this.pushBanner(state.bossTitle, 'Hạ gục Boss để hồi +3 HP & mở Rương Kho Báu!', '#f43f5e', 'emote_alert');
+        this.pushBanner(state.bossTitle, 'Hạ gục Boss để hồi +3 HP & mở Rương Kho Báu!', '#f43f5e', 'ui_alert');
         AudioManager.playSfx('sfx_warning');
       } else if (state.phase === 'round_result' && state.lastRoundSummary) {
         const rs = state.lastRoundSummary;
@@ -380,7 +384,7 @@ export class EngineController {
             rs.isFinalBoss ? 'PHÁ ĐẢO VÒNG CUỐI LV.25!' : 'CHIẾN THẮNG — HẠ SẠCH ĐỊCH',
             rs.rewardsNote || `Toàn đội hạ sạch quái Level ${rs.level}!`,
             '#16a34a',
-            'emote_stars'
+            rs.isFinalBoss ? 'ui_crown' : 'ui_stars'
           );
         } else if (rs.endReason === 'timeout') {
           AudioManager.playSfx('sfx_defeat', 0.55);
@@ -388,7 +392,7 @@ export class EngineController {
             `HẾT GIỜ — CÒN ${Math.max(1, rs.survivingEnemies)} QUÁI (-${rs.damageTaken} HP)`,
             rs.rewardsNote || 'Chưa kịp hạ hết quái trước khi hết 65s!',
             '#ea580c',
-            'emote_alert'
+            'ui_timer'
           );
         } else {
           AudioManager.playSfx('sfx_loss', 0.55);
@@ -396,7 +400,7 @@ export class EngineController {
             `THẤT BẠI — ĐỘI ĐÃ GỤC (-${rs.damageTaken} HP)`,
             rs.rewardsNote || 'Điều chỉnh đội hình & trang bị cho vòng tiếp theo!',
             '#dc2626',
-            'emote_heartBroken'
+            'ui_heart_broken'
           );
         }
       } else if (state.phase === 'victory_final') {
@@ -574,14 +578,14 @@ export class EngineController {
         break;
       }
       case 'overtime': {
-        this.pushBanner('CUỒNG NỘ! x2 Tốc Đánh', 'Mọi linh thú tăng gấp đôi Tốc Đánh · -50% Hồi Máu', '#ef4444', 'emote_exclamations');
+        this.pushBanner('CUỒNG NỘ! x2 Tốc Đánh', 'Mọi linh thú tăng gấp đôi Tốc Đánh · -50% Hồi Máu', '#ef4444', 'ui_exclamations');
         AudioManager.playSfx('sfx_warning');
         break;
       }
       case 'hex_ping': {
         this.arena.spawnPing(ev.col, ev.row, ev.side);
         AudioManager.playSfx('sfx_rally', 0.6);
-        this.pushBanner('TÍN HIỆU CO-OP', ev.label, ev.side === 1 ? '#d97706' : '#0284c7', 'emote_exclamation');
+        this.pushBanner('TÍN HIỆU CO-OP', ev.label, ev.side === 1 ? '#d97706' : '#0284c7', 'ui_ping');
         break;
       }
       case 'apex_arrival': {
@@ -595,7 +599,7 @@ export class EngineController {
           isNine ? 'THẦN QUÁI 9G GIÁNG LÂM!' : 'THẦN THÚ 7G GIÁNG LÂM!',
           `${ev.name} ${'★'.repeat(ev.star)}${ev.isTwoSlot ? ' • CỰ THÚ 2 SLOT TỐI THƯỢNG!' : isNine ? ' • BẬC 5 THẦN QUÁI!' : ''}`,
           isNine ? '#e11d48' : '#a21caf',
-          'emote_stars'
+          'ui_stars'
         );
         break;
       }
@@ -609,7 +613,7 @@ export class EngineController {
           `MỞ KHÓA THẦN QUÁI 9G (${ev.unlockedCount}/${ev.totalMonsters})!`,
           `${ev.name} — ${ev.subtitle}`,
           '#e11d48',
-          'emote_stars'
+          'ui_unlock'
         );
         break;
       }
@@ -620,7 +624,7 @@ export class EngineController {
           `CỘNG HƯỞNG CỰC ĐẠI (6/6)!`,
           `Cả đội P1 + P2 kích hoạt mốc tối thượng ${ev.label}!`,
           '#0284c7',
-          'emote_hearts'
+          'ui_hearts'
         );
         break;
       }
@@ -634,13 +638,13 @@ export class EngineController {
         this.triggerShake(ev.star === 3 ? 0.36 : 0.16, ev.star === 3 ? 0.26 : 0.12);
         if (ev.star === 3) {
           const bName = BEAST_DEFS[ev.defId]?.name ?? ev.defId;
-          this.pushBanner(`ĐỘT PHÁ 3★!`, `${bName} đạt sức mạnh tối thượng!`, '#facc15', 'emote_stars');
+          this.pushBanner(`ĐỘT PHÁ 3★!`, `${bName} đạt sức mạnh tối thượng!`, '#facc15', 'ui_stars');
         }
         break;
       }
       case 'evolve': {
         if (ev.star === 2) {
-          this.pushBanner(`TIẾN HÓA 2★`, `${ev.name} đã biến hình!`, '#38bdf8', 'emote_star');
+          this.pushBanner(`TIẾN HÓA 2★`, `${ev.name} đã biến hình!`, '#38bdf8', 'ui_star');
         }
         break;
       }
@@ -651,7 +655,7 @@ export class EngineController {
         break;
       }
       case 'gold_gift': {
-        this.pushBanner(`HỖ TRỢ ĐỒNG ĐỘI`, `P${ev.fromSide + 1} gửi +${ev.amount}G cho P${ev.toSide + 1}!`, '#facc15', 'emote_cash');
+        this.pushBanner(`HỖ TRỢ ĐỒNG ĐỘI`, `P${ev.fromSide + 1} gửi +${ev.amount}G cho P${ev.toSide + 1}!`, '#facc15', 'ui_gold');
         AudioManager.playSfx('sfx_gold');
         break;
       }
@@ -664,8 +668,8 @@ export class EngineController {
     }
   }
 
-  private pushBanner(title: string, subtitle: string, color: string, emote: string): void {
-    useGameStore.getState().pushBanner({ title, subtitle, color, emote });
+  private pushBanner(title: string, subtitle: string, color: string, icon: IconKey): void {
+    useGameStore.getState().pushBanner({ title, subtitle, color, icon });
   }
 
   private upsertActor(
@@ -690,6 +694,7 @@ export class EngineController {
       overlayEl.className = 'ebt-unit-hud';
       overlayEl.innerHTML =
         `<div class="ebt-unit-stars"></div>` +
+        `<div class="ebt-unit-status"></div>` +
         `<div class="ebt-bar-hp"><div class="ebt-bar-trail"></div><div class="ebt-bar-fill"></div><div class="ebt-bar-shield"></div></div>` +
         `<div class="ebt-bar-mana"><div class="ebt-bar-mfill"></div></div>` +
         `<div class="ebt-unit-items"></div>`;
@@ -704,7 +709,7 @@ export class EngineController {
         phaseOffset: Math.random() * Math.PI * 2,
         lungeTimer: 0, lungeDx: 0, lungeDz: 0, hitFlashTimer: 0,
         overlayEl,
-        lastStarText: '', lastItemText: '',
+        lastStarText: '', lastItemText: '', lastStatusKey: '',
         lastHpPct: -1, lastTrailPct: -1, lastShieldPct: -1, lastManaPct: -1,
         lastShowBars: false,
       };
@@ -942,18 +947,70 @@ export class EngineController {
         a.overlayEl.style.display = 'flex';
         a.overlayEl.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%)`;
 
-        const starStr = a.isSummon ? '' : a.isBoss ? 'BOSS' : '★'.repeat(a.star);
-        if (a.lastStarText !== starStr) {
-          a.lastStarText = starStr;
+        const starKey = a.isSummon ? '' : a.isBoss ? 'BOSS' : String(a.star);
+        if (a.lastStarText !== starKey) {
+          a.lastStarText = starKey;
           const starEl = a.overlayEl.children[0] as HTMLDivElement;
-          starEl.textContent = starStr;
-          starEl.style.color = a.isBoss ? '#fb7185' : a.star === 3 ? '#facc15' : a.star === 2 ? '#7dd3fc' : '#cbd5e1';
-          starEl.style.fontWeight = a.isBoss || a.star === 3 ? '900' : '700';
+          starEl.textContent = '';
+          if (a.isBoss) {
+            const badge = document.createElement('span');
+            badge.className = 'ebt-unit-boss-pill';
+            const img = document.createElement('img');
+            img.src = getIconPath('ui_crown');
+            img.width = 10;
+            img.height = 10;
+            img.draggable = false;
+            badge.appendChild(img);
+            badge.appendChild(document.createTextNode('BOSS'));
+            starEl.appendChild(badge);
+          } else if (!a.isSummon) {
+            const starSrc = getIconPath('ui_star');
+            for (let si = 0; si < a.star; si++) {
+              const img = document.createElement('img');
+              img.src = starSrc;
+              img.width = 11;
+              img.height = 11;
+              img.draggable = false;
+              img.className = `ebt-unit-star-img star-${a.star}`;
+              starEl.appendChild(img);
+            }
+          }
         }
 
         const showBars = (isCombat || isRoundResult) && !a.isBench;
-        const hpWrap = a.overlayEl.children[1] as HTMLDivElement;
-        const manaWrap = a.overlayEl.children[2] as HTMLDivElement;
+        const statusMask = showBars
+          ? a.flags & (UNIT_FLAG.STUN | UNIT_FLAG.FREEZE | UNIT_FLAG.CHILL | UNIT_FLAG.POISON | UNIT_FLAG.BURN | UNIT_FLAG.SILENCE)
+          : 0;
+        const statusKey = String(statusMask);
+        if (a.lastStatusKey !== statusKey) {
+          a.lastStatusKey = statusKey;
+          const statusEl = a.overlayEl.children[1] as HTMLDivElement;
+          statusEl.textContent = '';
+          if (statusMask !== 0) {
+            const icons: Array<{ key: IconKey; bg: string }> = [];
+            if (statusMask & UNIT_FLAG.STUN) icons.push({ key: 'status_stun', bg: '#713f12' });
+            if (statusMask & (UNIT_FLAG.FREEZE | UNIT_FLAG.CHILL)) icons.push({ key: 'status_slow', bg: '#0c4a6e' });
+            if (statusMask & UNIT_FLAG.POISON) icons.push({ key: 'status_poison', bg: '#14532d' });
+            if (statusMask & UNIT_FLAG.BURN) icons.push({ key: 'trait_fire', bg: '#c2410c' });
+            if (statusMask & UNIT_FLAG.SILENCE) icons.push({ key: 'ui_close', bg: '#475569' });
+            for (const stIcon of icons.slice(0, 3)) {
+              const sp = document.createElement('span');
+              sp.className = 'ebt-unit-status-chip';
+              sp.style.background = stIcon.bg;
+              const img = document.createElement('img');
+              img.src = getIconPath(stIcon.key);
+              img.width = 9;
+              img.height = 9;
+              img.draggable = false;
+              if (ICON_DEFS[stIcon.key].tone === 'dark') img.style.filter = 'brightness(0) invert(1)';
+              sp.appendChild(img);
+              statusEl.appendChild(sp);
+            }
+          }
+        }
+
+        const hpWrap = a.overlayEl.children[2] as HTMLDivElement;
+        const manaWrap = a.overlayEl.children[3] as HTMLDivElement;
         if (a.lastShowBars !== showBars) {
           a.lastShowBars = showBars;
           hpWrap.style.display = showBars ? 'block' : 'none';
@@ -986,10 +1043,32 @@ export class EngineController {
           }
         }
 
-        const itemStr = a.items.map((id) => ITEM_DEFS[id]?.icon ?? '').join('');
-        if (a.lastItemText !== itemStr) {
-          a.lastItemText = itemStr;
-          (a.overlayEl.children[3] as HTMLDivElement).textContent = itemStr;
+        const itemKeySig = a.items.join(',');
+        if (a.lastItemText !== itemKeySig) {
+          a.lastItemText = itemKeySig;
+          const itemsEl = a.overlayEl.children[4] as HTMLDivElement;
+          itemsEl.textContent = '';
+          for (const id of a.items) {
+            const idef = ITEM_DEFS[id];
+            if (!idef) continue;
+            const iMeta = ICON_DEFS[idef.icon];
+            const chip = document.createElement('span');
+            chip.className = 'ebt-unit-item-chip';
+            chip.style.borderColor = idef.color;
+            chip.style.background =
+              iMeta.tone === 'light'
+                ? (iMeta.defaultBg ?? idef.color)
+                : iMeta.tone === 'outlined'
+                  ? 'rgba(255,255,255,0.92)'
+                  : (iMeta.defaultBg ?? '#1e293b');
+            const img = document.createElement('img');
+            img.src = iMeta.path;
+            img.width = 11;
+            img.height = 11;
+            img.draggable = false;
+            chip.appendChild(img);
+            itemsEl.appendChild(chip);
+          }
         }
       }
     }
@@ -1026,7 +1105,7 @@ export class EngineController {
       if (em && wallNow - em.at < 3000) {
         if (this.emoteLastAt[side] !== em.at) {
           this.emoteLastAt[side] = em.at;
-          (bubble.children[0] as HTMLImageElement).src = `/assets/ui/emotes/${em.id}`;
+          (bubble.children[0] as HTMLImageElement).src = getIconPath(em.id);
         }
         this.projVec.set(side === 0 ? -8.0 : 8.0, 1.55 + Math.sin(now * 0.006) * 0.06, BENCH_Z).project(this.camera);
         bubble.style.display = 'block';
