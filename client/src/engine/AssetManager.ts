@@ -100,13 +100,14 @@ class AssetManagerClass {
         const std = m as THREE.MeshStandardMaterial;
         if (std.map) std.map.colorSpace = THREE.SRGBColorSpace;
         if (std.emissiveMap) std.emissiveMap.colorSpace = THREE.SRGBColorSpace;
-        if (typeof std.envMapIntensity === 'number') std.envMapIntensity = 1.15;
+        // High-contrast balanced daylight: keep white fur/feathers sculpted (never blown out!)
+        if (typeof std.envMapIntensity === 'number') std.envMapIntensity = 0.80;
         if (typeof std.metalness === 'number') std.metalness = Math.min(std.metalness, 0.22);
-        if (typeof std.roughness === 'number') std.roughness = Math.max(std.roughness, 0.45);
+        if (typeof std.roughness === 'number') std.roughness = Math.max(std.roughness, 0.48);
         if (!std.map && std.color) {
           const lum = 0.299 * std.color.r + 0.587 * std.color.g + 0.114 * std.color.b;
-          if (lum < 0.16) {
-            std.color.lerp(new THREE.Color(0x94a3b8), 0.32);
+          if (lum < 0.12) {
+            std.color.lerp(new THREE.Color(0x94a3b8), 0.22);
           }
         }
         std.needsUpdate = true;
@@ -218,6 +219,11 @@ class AssetManagerClass {
 
   public releaseBeast(model: SpawnedModel | null | undefined): void {
     if (!model) return;
+    // Always restore shared material emissive so dying mid-hit-flash never leaves models stuck white!
+    for (let m = 0; m < model.materials.length; m++) {
+      model.materials[m].emissive.setHex(model.baseEmissive[m]);
+      model.materials[m].emissiveIntensity = 1.0;
+    }
     if (model.mixer) {
       model.mixer.stopAllAction();
       model.mixer.uncacheRoot(model.root);
@@ -227,6 +233,31 @@ class AssetManagerClass {
       entry.refs--;
       entry.lastUsed = performance.now();
     }
+  }
+
+  public trimCache(maxKeep = 24): void {
+    if (this.cache.size <= maxKeep) return;
+    const candidates = Array.from(this.cache.values())
+      .filter((e) => e.refs <= 0)
+      .sort((a, b) => a.lastUsed - b.lastUsed);
+
+    while (this.cache.size > maxKeep && candidates.length > 0) {
+      const entry = candidates.shift()!;
+      this.disposeObject(entry.gltf.scene);
+      this.cache.delete(entry.url);
+    }
+  }
+
+  public disposeAll(): void {
+    for (const entry of this.cache.values()) {
+      this.disposeObject(entry.gltf.scene);
+    }
+    this.cache.clear();
+    this.loading.clear();
+    for (const gltf of this.kenneyCache.values()) {
+      this.disposeObject(gltf.scene);
+    }
+    this.kenneyCache.clear();
   }
 }
 

@@ -15,10 +15,10 @@ export interface ActiveTraitCount {
   tier: 0 | 1 | 2 | 3;
 }
 
-/** Counts unique beast species on board for trait breakpoints + optional emblem bonus */
+/** Counts unique beast species on board for trait breakpoints + optional emblem bonus(es) */
 export function countBoardTraits(
   board: OwnedUnit[],
-  emblemTrait: TraitId | null = null
+  emblemTrait: TraitId | ReadonlyArray<TraitId | null | undefined> | null = null
 ): ActiveTraitCount[] {
   const uniqueIds = new Set<string>();
   const counts = new Map<TraitId, number>();
@@ -32,7 +32,11 @@ export function countBoardTraits(
     counts.set(def.element, (counts.get(def.element) ?? 0) + 1);
   }
 
-  if (emblemTrait) {
+  if (Array.isArray(emblemTrait)) {
+    for (const em of emblemTrait) {
+      if (em) counts.set(em, (counts.get(em) ?? 0) + 1);
+    }
+  } else if (typeof emblemTrait === 'string') {
     counts.set(emblemTrait, (counts.get(emblemTrait) ?? 0) + 1);
   }
 
@@ -54,7 +58,10 @@ export function countBoardTraits(
   return results;
 }
 
-export function getTraitMap(board: OwnedUnit[], emblemTrait: TraitId | null = null): Map<TraitId, { count: number; tier: 0 | 1 | 2 | 3 }> {
+export function getTraitMap(
+  board: OwnedUnit[],
+  emblemTrait: TraitId | ReadonlyArray<TraitId | null | undefined> | null = null
+): Map<TraitId, { count: number; tier: 0 | 1 | 2 | 3 }> {
   const map = new Map<TraitId, { count: number; tier: 0 | 1 | 2 | 3 }>();
   for (const t of countBoardTraits(board, emblemTrait)) {
     map.set(t.id, { count: t.count, tier: t.tier });
@@ -123,7 +130,7 @@ export function computeDamage(params: {
 }
 
 export function calcManaOnAttack(): number {
-  return 10;
+  return 9;
 }
 
 export function calcManaOnDamage(rawTaken: number, maxHp: number): number {

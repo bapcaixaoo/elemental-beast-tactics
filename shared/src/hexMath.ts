@@ -1,6 +1,6 @@
 export interface HexCoord {
-  col: number; // 0..7
-  row: number; // 0..7
+  col: number; // 0..9
+  row: number; // 0..9
 }
 
 export interface AxialCoord {
@@ -8,18 +8,18 @@ export interface AxialCoord {
   r: number;
 }
 
-export const HEX_COLS = 8;
-export const HEX_ROWS = 8;
-export const HEX_RADIUS = 0.92;
+export const HEX_COLS = 10;
+export const HEX_ROWS = 10;
+export const HEX_RADIUS = 0.80;
 export const HEX_SQRT3 = Math.sqrt(3);
-export const HEX_WIDTH = HEX_SQRT3 * HEX_RADIUS; // ~1.593486
-export const HEX_ROW_STEP = 1.5 * HEX_RADIUS; // 1.38
-export const HEX_ORIGIN_X = -3.75 * HEX_WIDTH;
-export const HEX_ORIGIN_Z = -3.5 * HEX_ROW_STEP;
+export const HEX_WIDTH = HEX_SQRT3 * HEX_RADIUS; // ~1.38564
+export const HEX_ROW_STEP = 1.5 * HEX_RADIUS; // 1.20
+export const HEX_ORIGIN_X = -4.75 * HEX_WIDTH;
+export const HEX_ORIGIN_Z = -4.5 * HEX_ROW_STEP;
 
 export const BENCH_SIZE = 12;
-export const BENCH_STEP = 1.08;
-export const BENCH_Z = 6.95;
+export const BENCH_STEP = 1.12;
+export const BENCH_Z = 7.45;
 
 // 6 axial directions for pointy-top hex grid
 const AXIAL_DIRS: ReadonlyArray<readonly [number, number]> = [
@@ -131,7 +131,7 @@ export function findNearestFreeHex(
   if (!isOccupied(tc, tr)) return { col: tc, row: tr };
 
   const centerAxial = offsetToAxial(tc, tr);
-  for (let radius = 1; radius <= 14; radius++) {
+  for (let radius = 1; radius <= 18; radius++) {
     let q = centerAxial.q + AXIAL_DIRS[4][0] * radius;
     let r = centerAxial.r + AXIAL_DIRS[4][1] * radius;
     for (let side = 0; side < 6; side++) {
@@ -148,11 +148,11 @@ export function findNearestFreeHex(
   return null;
 }
 
-// Reusable zero-GC BFS buffers for 64-cell 8x8 hex pathfinding
+// Reusable zero-GC BFS buffers for 100-cell 10x10 hex pathfinding
 const TOTAL_HEX = HEX_COLS * HEX_ROWS;
 const bfsVisited = new Uint8Array(TOTAL_HEX);
-const bfsParent = new Int8Array(TOTAL_HEX);
-const bfsQueue = new Int8Array(TOTAL_HEX);
+const bfsParent = new Int16Array(TOTAL_HEX);
+const bfsQueue = new Int16Array(TOTAL_HEX);
 
 /**
  * Zero-GC BFS shortest-path next step on the 8x8 6-neighbor hex graph.
@@ -230,19 +230,19 @@ export function findHexPathNextStep(
   return null;
 }
 
-/** Upper half (row 0..3, -Z) is Enemy prep zone */
+/** Upper half (row 0..4, -Z) is Enemy prep zone (50 hexes) */
 export function isEnemyPrepHex(col: number, row: number): boolean {
-  return isValidHex(col, row) && row <= 3;
+  return isValidHex(col, row) && row <= 4;
 }
 
-/** Lower half (row 4..7, +Z) is Ally prep zone; split Left (P1: col 0..3) / Right (P2: col 4..7) in Co-op */
+/** Lower half (row 5..9, +Z) is Ally prep zone (50 hexes); split Left (P1: col 0..4) / Right (P2: col 5..9) in Co-op */
 export function isAllyPrepHex(col: number, row: number, side: 0 | 1, mode: 'solo' | 'coop'): boolean {
-  if (!isValidHex(col, row) || row < 4) return false;
+  if (!isValidHex(col, row) || row < 5) return false;
   if (mode === 'solo') return true;
-  return side === 0 ? col <= 3 : col >= 4;
+  return side === 0 ? col <= 4 : col >= 5;
 }
 
-/** Single-row 12-slot bench centered beneath row 7 of the 8x8 hex grid */
+/** Single-row 12-slot bench centered beneath row 9 of the 10x10 hex grid */
 export function benchToWorld(index: number): { x: number; z: number } {
   return {
     x: (index - (BENCH_SIZE - 1) / 2) * BENCH_STEP,

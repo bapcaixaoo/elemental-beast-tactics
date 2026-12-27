@@ -5,6 +5,7 @@ import {
   AVATAR_DEFS,
   BEAST_DEFS,
   BEAST_SCALE_GLOBAL,
+  BENCH_Z,
   HEX_RADIUS,
   ITEM_DEFS,
   LOW_HP_WARNING,
@@ -125,8 +126,8 @@ export class EngineController {
   private lastTime = 0;
   private shakeTime = 0;
   private shakeAmp = 0;
-  private baseCamY = 17.8;
-  private baseCamZ = 15.6;
+  private baseCamY = 20.6;
+  private baseCamZ = 18.2;
 
   // Automatic adaptive quality rolling frame-time monitor
   private frameSumMs = 0;
@@ -138,36 +139,41 @@ export class EngineController {
   private lastMode = '';
   private lastElemHexKey = '';
   private lastLowHp = false;
+  private lastMatchEpoch = -1;
   private auraAngle = 0;
+  private scratchBenchSet = new Set<string>();
+  private scratchBoardSet = new Set<string>();
+  private contextLost = false;
 
   constructor(container: HTMLElement, overlayLayer: HTMLDivElement, inputCb: Omit<InputCallbacks, 'onHoverUnitChange' | 'onHighlightHex' | 'onShowValidDrops'>) {
     this.container = container;
     this.overlayLayer = overlayLayer;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#8cd3fa');
-    this.camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.5, 180);
+    this.scene.background = new THREE.Color('#6db4e6');
+    this.camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.5, 200);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.32;
+    // Balanced High-Contrast Daylight: prevents white-beast washout while staying crisp and bright
+    this.renderer.toneMappingExposure = 1.10;
     this.renderer.shadowMap.enabled = false;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     container.appendChild(this.renderer.domElement);
 
-    // Lightweight PMREM RoomEnvironment so PBR GLBs reflect bright ambient light (never black!)
+    // Lightweight PMREM RoomEnvironment so PBR GLBs show natural form without darkening or over-exposure
     const pmremGen = new THREE.PMREMGenerator(this.renderer);
     this.envRT = pmremGen.fromScene(new RoomEnvironment(), 0.04);
     this.scene.environment = this.envRT.texture;
     pmremGen.dispose();
 
-    // Bright 3-point sunlit fantasy light rig
-    const hemi = new THREE.HemisphereLight(0xe6f6ff, 0xebdec4, 1.55);
-    const keyLight = new THREE.DirectionalLight(0xfff7e6, 1.75);
-    keyLight.position.set(8, 22, 18);
-    const fillLight = new THREE.DirectionalLight(0xd4ecff, 0.72);
-    fillLight.position.set(-12, 14, -14);
+    // High-contrast 3-point balanced daylight light rig (sculpts white fur/feathers cleanly!)
+    const hemi = new THREE.HemisphereLight(0xcce8ff, 0x6b7f5e, 1.10);
+    const keyLight = new THREE.DirectionalLight(0xfff6e5, 1.30);
+    keyLight.position.set(10, 20, 14);
+    const fillLight = new THREE.DirectionalLight(0xb8dcff, 0.50);
+    fillLight.position.set(-14, 13, -15);
     this.scene.add(hemi, keyLight, fillLight);
 
     this.arena = new ArenaScene();
@@ -177,25 +183,25 @@ export class EngineController {
     this.scene.add(this.vfx.group);
     void this.vfx.loadManifest();
 
-    // Instanced Blob Shadows (0.7x scaled)
-    const shGeo = new THREE.CircleGeometry(0.46, 14);
+    // Instanced Blob Shadows (0.42 opacity grounds white beasts crisply in 3D, capacity 80 for 24v24 + bench + summons)
+    const shGeo = new THREE.CircleGeometry(0.42, 14);
     shGeo.rotateX(-Math.PI / 2);
     this.shadowMesh = new THREE.InstancedMesh(
       shGeo,
-      new THREE.MeshBasicMaterial({ color: 0x1e293b, transparent: true, opacity: 0.3, depthWrite: false }),
-      48
+      new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.42, depthWrite: false }),
+      80
     );
     this.shadowMesh.frustumCulled = false;
     this.scene.add(this.shadowMesh);
 
-    // Instanced Star Auras (2★ & 3★ pointy-top glowing rings!)
-    const auraGeo = new THREE.RingGeometry(HEX_RADIUS * 0.48, HEX_RADIUS * 0.62, 6);
+    // Instanced Star & 7G Apex Auras (capacity 72)
+    const auraGeo = new THREE.RingGeometry(HEX_RADIUS * 0.48, HEX_RADIUS * 0.64, 6);
     auraGeo.rotateZ(Math.PI / 6);
     auraGeo.rotateX(-Math.PI / 2);
     this.auraMesh = new THREE.InstancedMesh(
       auraGeo,
-      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
-      40
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.88, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
+      72
     );
     this.auraMesh.frustumCulled = false;
     this.auraMesh.count = 0;
@@ -237,20 +243,42 @@ export class EngineController {
 
     this.handleResize();
     window.addEventListener('resize', this.handleResize);
+    this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost, false);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.handleContextRestored, false);
     this.lastTime = performance.now();
     this.rafId = requestAnimationFrame(this.loop);
   }
+
+  private handleContextLost = (e: Event) => {
+    e.preventDefault();
+    this.contextLost = true;
+  };
+
+  private handleContextRestored = () => {
+    this.contextLost = false;
+    try {
+      this.envRT.dispose();
+      const pmremGen = new THREE.PMREMGenerator(this.renderer);
+      this.envRT = pmremGen.fromScene(new RoomEnvironment(), 0.04);
+      this.scene.environment = this.envRT.texture;
+      pmremGen.dispose();
+    } catch {
+      // ignore
+    }
+    this.handleResize();
+  };
 
   private handleResize = () => {
     const w = Math.max(320, this.container.clientWidth);
     const h = Math.max(240, this.container.clientHeight);
     this.camera.aspect = w / h;
-    // Fixed bottom-to-top camera auto-fit for 8x8 Hex Grid + 12-slot Bench on 1366x768, 16:9, Fullscreen
-    const zoom = w / h < 1.55 ? 1.16 : w / h < 1.72 ? 1.06 : 1.0;
-    this.baseCamY = 17.6 * zoom;
-    this.baseCamZ = 15.8 * zoom;
+    // Fixed bottom-to-top camera auto-fit for 10x10 Hex Grid (100 hexes) + 12-slot Bench + 2 Avatars
+    const aspect = w / h;
+    const zoom = aspect < 1.55 ? 1.16 : aspect < 1.72 ? 1.07 : 1.0;
+    this.baseCamY = 20.6 * zoom;
+    this.baseCamZ = 18.2 * zoom;
     this.camera.position.set(0, this.baseCamY, this.baseCamZ);
-    this.camera.lookAt(0, 0, 1.05);
+    this.camera.lookAt(0, 0, 1.35);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
     this.renderer.domElement.style.width = '100%';
@@ -296,6 +324,12 @@ export class EngineController {
   }
 
   public syncRoomState(state: RoomStateSnapshot): void {
+    // Auto-reset 3D scene & pools cleanly when a new match / rematch starts (zero memory/actor carryover!)
+    if (this.lastMatchEpoch !== -1 && state.matchEpoch !== this.lastMatchEpoch) {
+      this.resetMatchScene();
+    }
+    this.lastMatchEpoch = state.matchEpoch;
+
     const mod = ARENA_MODIFIERS[state.arenaModifier];
     const isLowHp = state.teamHp <= LOW_HP_WARNING;
     const elemKey = state.elementalHexes.map((h) => `${h.col},${h.row},${h.kind}`).join('|');
@@ -306,8 +340,8 @@ export class EngineController {
       this.lastMode = state.mode;
     }
 
-    this.arena.setAtmosphere(state.level, state.isBossLevel, isLowHp, mod?.skyTint);
-    this.arena.setBossChestVisible(state.isBossLevel);
+    this.arena.setAtmosphere(state.level, state.isBossLevel || state.isFinalBoss, isLowHp, mod?.skyTint);
+    this.arena.setBossChestVisible(state.isBossLevel || state.isFinalBoss);
 
     if (isLowHp && !this.lastLowHp) {
       this.lastLowHp = true;
@@ -320,21 +354,57 @@ export class EngineController {
     if (this.lastPhase !== state.phase || this.lastLevel !== state.level) {
       this.lastPhase = state.phase;
       this.lastLevel = state.level;
-      AudioManager.playBgmForState(state.phase, state.level, state.isBossLevel, isLowHp);
+      AudioManager.playBgmForState(state.phase, state.level, state.isBossLevel || state.isFinalBoss, isLowHp);
 
       if (state.phase === 'prep' && state.level === 1) {
         this.pushBanner(mod.name, mod.desc, mod.color, mod.emote);
+      } else if (state.phase === 'prep' && state.isFinalBoss) {
+        this.pushBanner(
+          'VÒNG CUỐI SIÊU KHÓ — LEVEL 25!',
+          'ĐẠI CHIẾN THẦN THÚ TỐI THƯỢNG (24 SLOT) — Toàn đội dốc toàn lực!',
+          '#e11d48',
+          'emote_exclamations'
+        );
+        this.triggerShake(0.42, 0.35);
+        AudioManager.playSfx('sfx_warning');
       } else if (state.phase === 'prep' && state.isBossLevel && state.bossTitle) {
         this.pushBanner(state.bossTitle, 'Hạ gục Boss để hồi +3 HP & mở Rương Kho Báu!', '#f43f5e', 'emote_alert');
         AudioManager.playSfx('sfx_warning');
-      } else if (state.phase === 'round_result' && state.lastRoundSummary?.winnerSide === 0) {
-        this.avatarHop[0] = 1.0;
-        if (state.mode === 'coop') this.avatarHop[1] = 1.0;
-        AudioManager.playSfx('sfx_win', 0.5);
+      } else if (state.phase === 'round_result' && state.lastRoundSummary) {
+        const rs = state.lastRoundSummary;
+        if (rs.winnerSide === 0) {
+          this.avatarHop[0] = 1.0;
+          if (state.mode === 'coop') this.avatarHop[1] = 1.0;
+          AudioManager.playSfx(rs.isFinalBoss ? 'sfx_victory' : 'sfx_win', 0.6);
+          this.pushBanner(
+            rs.isFinalBoss ? 'PHÁ ĐẢO VÒNG CUỐI LV.25!' : 'CHIẾN THẮNG — HẠ SẠCH ĐỊCH',
+            rs.rewardsNote || `Toàn đội hạ sạch quái Level ${rs.level}!`,
+            '#16a34a',
+            'emote_stars'
+          );
+        } else if (rs.endReason === 'timeout') {
+          AudioManager.playSfx('sfx_defeat', 0.55);
+          this.pushBanner(
+            `HẾT GIỜ — CÒN ${Math.max(1, rs.survivingEnemies)} QUÁI (-${rs.damageTaken} HP)`,
+            rs.rewardsNote || 'Chưa kịp hạ hết quái trước khi hết 65s!',
+            '#ea580c',
+            'emote_alert'
+          );
+        } else {
+          AudioManager.playSfx('sfx_loss', 0.55);
+          this.pushBanner(
+            `THẤT BẠI — ĐỘI ĐÃ GỤC (-${rs.damageTaken} HP)`,
+            rs.rewardsNote || 'Điều chỉnh đội hình & trang bị cho vòng tiếp theo!',
+            '#dc2626',
+            'emote_heartBroken'
+          );
+        }
+      } else if (state.phase === 'victory_final') {
+        AudioManager.playSfx('sfx_victory', 0.8);
       }
     }
 
-    // Sync compact Tactician Avatars at bottom-left / bottom-right
+    // Sync compact Tactician Avatars at bottom-left / bottom-right beside Bench
     for (const side of [0, 1] as Side[]) {
       const active = state.players[side].active;
       const avDef = AVATAR_DEFS.find((a) => a.id === state.players[side].avatarId) ?? AVATAR_DEFS[0];
@@ -359,7 +429,7 @@ export class EngineController {
             AssetManager.releaseBeast(m);
             return;
           }
-          m.root.position.set(side === 0 ? -7.35 : 7.35, 0.22, 6.95);
+          m.root.position.set(side === 0 ? -7.85 : 7.85, 0.22, BENCH_Z);
           m.root.rotation.y = PREP_YAW_ALLY; // look UP toward the battlefield!
           this.scene.add(m.root);
           this.avatarModels[side] = m;
@@ -367,33 +437,34 @@ export class EngineController {
       }
     }
 
-    // FIX BUG 2: ALWAYS upsert & display local player's 12-slot 3D Bench in ALL phases including COMBAT!
+    // ALWAYS upsert & display local player's 12-slot 3D Bench in ALL phases including COMBAT!
     const me = state.players[state.mySide];
-    const desiredBench = new Set<string>();
+    this.scratchBenchSet.clear();
     for (const bu of me.bench) {
-      desiredBench.add(bu.uid);
+      this.scratchBenchSet.add(bu.uid);
       const bp = benchToWorld(bu.benchIndex);
       this.upsertActor(bu.uid, bu.defId, bu.star, 0, state.mySide, true, false, bp.x, bp.z, PREP_YAW_ALLY, bu.items, false);
     }
-    this.pruneActors(desiredBench, true);
+    this.pruneActors(this.scratchBenchSet, true);
 
-    // Outside combat, also sync ally board + upper-half enemy preview wave facing EACH OTHER!
-    if (state.phase !== 'combat') {
-      const desiredBoard = new Set<string>();
+    // RESOLUTION BEAT FIX: Do NOT wipe/snap combat actors during 'round_result' (2.2s)!
+    // Keep final combat actors visible so killing blows, death VFX, and victory hops play out cleanly!
+    if (state.phase !== 'combat' && state.phase !== 'round_result') {
+      this.scratchBoardSet.clear();
       for (const side of [0, 1] as Side[]) {
         if (!state.players[side].active) continue;
         for (const u of state.players[side].board) {
-          desiredBoard.add(u.uid);
+          this.scratchBoardSet.add(u.uid);
           const wp = hexToWorld(u.col, u.row);
           this.upsertActor(u.uid, u.defId, u.star, 0, side, false, false, wp.x, wp.z, PREP_YAW_ALLY, u.items, false);
         }
       }
       for (const eu of state.nextEnemyWave) {
-        desiredBoard.add(eu.uid);
+        this.scratchBoardSet.add(eu.uid);
         const wp = hexToWorld(eu.col, eu.row);
         this.upsertActor(eu.uid, eu.defId, eu.star, 1, 2, false, eu.isBoss, wp.x, wp.z, PREP_YAW_ENEMY, eu.items, false);
       }
-      this.pruneActors(desiredBoard, false);
+      this.pruneActors(this.scratchBoardSet, false);
     }
   }
 
@@ -401,12 +472,12 @@ export class EngineController {
     useGameStore.getState().setCombatHud(frame.t, frame.overtime, frame.damageMeter);
 
     // ONLY update & prune board actors (isBench === false). Bench units remain 100% visible!
-    const aliveBoard = new Set<string>();
+    this.scratchBoardSet.clear();
     for (let i = 0; i < frame.units.length; i++) {
       const tup = frame.units[i];
       const [uid, team, ownerSide, defId, star, _col, _row, x, z, yaw, hp, maxHp, shield, mana, maxMana, animState, flags, items, isSum, isBoss] = tup;
       if (hp <= 0) continue;
-      aliveBoard.add(uid);
+      this.scratchBoardSet.add(uid);
       const a = this.upsertActor(uid, defId, star, team, ownerSide, false, isBoss === 1, x, z, yaw, items, isSum === 1);
       a.hp = hp;
       a.maxHp = maxHp;
@@ -417,7 +488,7 @@ export class EngineController {
       a.animState = animState;
       a.flags = flags;
     }
-    this.pruneActors(aliveBoard, false);
+    this.pruneActors(this.scratchBoardSet, false);
 
     for (let i = 0; i < frame.events.length; i++) {
       this.handleCombatEvent(frame.events[i]);
@@ -430,15 +501,15 @@ export class EngineController {
         if (ev.ranged && ev.projectileVfx) {
           this.vfx.spawnProjectile(ev.projectileVfx, ev.x, ev.z, ev.tx, ev.tz);
         } else {
-          // Melee lunge juice!
+          // Crisp weighty melee lunge tuned for slower readable combat pace!
           const a = this.actors.get(ev.fromUid);
           if (a) {
             const dx = ev.tx - ev.x;
             const dz = ev.tz - ev.z;
             const d = Math.hypot(dx, dz) || 1;
-            a.lungeTimer = 0.14;
-            a.lungeDx = (dx / d) * 0.24;
-            a.lungeDz = (dz / d) * 0.24;
+            a.lungeTimer = 0.18;
+            a.lungeDx = (dx / d) * 0.3;
+            a.lungeDz = (dz / d) * 0.3;
           }
           this.vfx.spawnBillboard('px2/melee/dual-claw-rend', (ev.x + ev.tx) * 0.5, 0.65, (ev.z + ev.tz) * 0.5, 0.65, 1.15, 0.22);
         }
@@ -479,8 +550,39 @@ export class EngineController {
         break;
       }
       case 'overtime': {
-        this.pushBanner('CUỒNG NỘ!', '+100% Tốc Đánh · -50% Hồi Máu', '#ef4444', 'emote_exclamations');
+        this.pushBanner('CUỒNG NỘ! x2 Tốc Đánh', 'Mọi linh thú tăng gấp đôi Tốc Đánh · -50% Hồi Máu', '#ef4444', 'emote_exclamations');
         AudioManager.playSfx('sfx_warning');
+        break;
+      }
+      case 'hex_ping': {
+        this.arena.spawnPing(ev.col, ev.row, ev.side);
+        AudioManager.playSfx('sfx_rally', 0.6);
+        this.pushBanner('TÍN HIỆU CO-OP', ev.label, ev.side === 1 ? '#d97706' : '#0284c7', 'emote_exclamation');
+        break;
+      }
+      case 'apex_arrival': {
+        this.vfx.spawnDecal('px2/impacts/shockwave-ring', ev.x, ev.z, ev.isTwoSlot ? 4.4 : 3.2, 0.95, 0xe879f9);
+        this.vfx.spawnPillar('px2/ui/level-up', ev.x, ev.z, ev.isTwoSlot ? 2.4 : 1.7, 1.4, 0xfacc15);
+        this.vfx.spawnBillboard('px2/ui/star-burst-pickup', ev.x, 1.5, ev.z, 1.8, 3.2, 0.85, 0xfde047);
+        AudioManager.playSfx('sfx_upgrade_legend', 0.85);
+        this.triggerShake(ev.isTwoSlot ? 0.38 : 0.22, 0.28);
+        this.pushBanner(
+          `THẦN THÚ 7G GIÁNG LÂM!`,
+          `${ev.name} ${'★'.repeat(ev.star)}${ev.isTwoSlot ? ' • CỰ THÚ 2 SLOT TỐI THƯỢNG!' : ''}`,
+          '#a21caf',
+          'emote_stars'
+        );
+        break;
+      }
+      case 'team_synergy_max': {
+        this.vfx.spawnDecal('px2/impacts/shockwave-ring', 0, 2.8, 5.2, 1.0, 0x38bdf8);
+        AudioManager.playSfx('sfx_synergy', 0.75);
+        this.pushBanner(
+          `CỘNG HƯỞNG CỰC ĐẠI (6/6)!`,
+          `Cả đội P1 + P2 kích hoạt mốc tối thượng ${ev.label}!`,
+          '#0284c7',
+          'emote_hearts'
+        );
         break;
       }
       case 'star_up': {
@@ -649,7 +751,7 @@ export class EngineController {
 
   private loop = (now: number) => {
     this.rafId = requestAnimationFrame(this.loop);
-    if (document.hidden) {
+    if (document.hidden || this.contextLost) {
       this.lastTime = now;
       return;
     }
@@ -676,6 +778,8 @@ export class EngineController {
 
     const st = useGameStore.getState().roomState;
     const isCombat = st?.phase === 'combat';
+    const isRoundResult = st?.phase === 'round_result';
+    const winnerTeam = st?.lastRoundSummary?.winnerSide === 0 ? 0 : st?.lastRoundSummary?.winnerSide === 1 ? 1 : -1;
     this.arena.update(dt, now);
     this.vfx.update(dt);
     this.auraAngle += dt * 1.4;
@@ -719,16 +823,18 @@ export class EngineController {
       let lz = 0;
       if (a.lungeTimer > 0) {
         a.lungeTimer = Math.max(0, a.lungeTimer - dt);
-        const s = Math.sin((a.lungeTimer / 0.14) * Math.PI);
+        const s = Math.sin((a.lungeTimer / 0.18) * Math.PI);
         lx = a.lungeDx * s;
         lz = a.lungeDz * s;
       }
 
       if (a.model) {
         if (a.model.mixer) a.model.mixer.update(dt);
-        const bob =
-          a.animState === 1
-            ? Math.abs(Math.sin(now * 0.013 + a.phaseOffset)) * 0.14
+        const isCelebrating = isRoundResult && !a.isBench && winnerTeam !== -1 && a.team === winnerTeam;
+        const bob = isCelebrating
+          ? Math.abs(Math.sin(now * 0.011 + a.phaseOffset)) * 0.36
+          : a.animState === 1
+            ? Math.abs(Math.sin(now * 0.012 + a.phaseOffset)) * 0.14
             : Math.sin(now * 0.003 + a.phaseOffset) * 0.03;
         a.model.root.position.set(a.x + lx, bob, a.z + lz);
         a.model.root.rotation.y = a.yaw;
@@ -741,7 +847,7 @@ export class EngineController {
           if (a.hitFlashTimer > 0) {
             for (let m = 0; m < a.model.materials.length; m++) {
               a.model.materials[m].emissive.setHex(0xffffff);
-              a.model.materials[m].emissiveIntensity = 0.6;
+              a.model.materials[m].emissiveIntensity = 0.52;
             }
           } else {
             for (let m = 0; m < a.model.materials.length; m++) {
@@ -752,9 +858,9 @@ export class EngineController {
         }
       }
 
-      // Instanced blob shadow
-      if (shadowIdx < 48) {
-        const sc = (a.isBoss ? 1.4 : STAR_SCALE_MULT[a.star]) * (a.isBench ? 0.85 : 1.0);
+      // Instanced blob shadow (up to 80 units for 24v24 + 12 bench + summons)
+      if (shadowIdx < 80) {
+        const sc = (a.isBoss ? 1.42 : STAR_SCALE_MULT[a.star]) * (a.isBench ? 0.85 : 1.0);
         this.dummy.position.set(a.x, 0.015, a.z);
         this.dummy.rotation.set(0, 0, 0);
         this.dummy.scale.setScalar(sc);
@@ -762,17 +868,24 @@ export class EngineController {
         this.shadowMesh.setMatrixAt(shadowIdx++, this.dummy.matrix);
       }
 
-      // Instanced Aura: radiant crimson-gold for sole 2-Slot King (dino_trex), silver/cyan for 2★, golden for 3★
-      const isApexKing = a.defId === 'dino_trex' && !a.isSummon;
-      if ((a.star >= 2 || isApexKing) && !a.isSummon && auraIdx < 40) {
+      // Instanced Aura: radiant crimson-gold for sole 2-Slot 7G Titan, royal magenta for 1-Slot 7G, gold for 3★, cyan for 2★
+      const beastDef = BEAST_DEFS[a.defId];
+      const isTwoSlotKing = beastDef?.slotCost === 2 && !a.isSummon;
+      const isSevenGold = beastDef?.cost === 7 && !a.isSummon;
+      if ((a.star >= 2 || isTwoSlotKing || isSevenGold) && !a.isSummon && auraIdx < 72) {
         const isThree = a.star === 3;
         this.dummy.position.set(a.x, 0.032, a.z);
-        this.dummy.rotation.set(0, isThree || isApexKing ? this.auraAngle : 0, 0);
-        const pulse = isThree || isApexKing ? 1.08 + Math.sin(now * 0.006 + a.phaseOffset) * 0.1 : 0.9;
-        this.dummy.scale.setScalar(pulse * (a.isBoss ? 1.35 : isApexKing ? 1.24 : 1.0));
+        this.dummy.rotation.set(0, isThree || isTwoSlotKing || isSevenGold ? this.auraAngle : 0, 0);
+        const pulse =
+          isThree || isTwoSlotKing || isSevenGold
+            ? 1.08 + Math.sin(now * 0.006 + a.phaseOffset) * 0.11
+            : 0.9;
+        this.dummy.scale.setScalar(pulse * (a.isBoss ? 1.38 : isTwoSlotKing ? 1.28 : isSevenGold ? 1.12 : 1.0));
         this.dummy.updateMatrix();
         this.auraMesh.setMatrixAt(auraIdx, this.dummy.matrix);
-        this.tmpColor.setHex(isThree ? 0xfacc15 : isApexKing ? 0xff6b2b : 0x0284c7);
+        this.tmpColor.setHex(
+          isTwoSlotKing ? 0xff5a1f : isThree ? 0xfacc15 : isSevenGold ? 0xe879f9 : 0x38bdf8
+        );
         this.auraMesh.setColorAt(auraIdx, this.tmpColor);
         auraIdx++;
       }
@@ -796,7 +909,7 @@ export class EngineController {
           starEl.style.fontWeight = a.isBoss || a.star === 3 ? '900' : '700';
         }
 
-        const showBars = isCombat && !a.isBench;
+        const showBars = (isCombat || isRoundResult) && !a.isBench;
         const hpWrap = a.overlayEl.children[1] as HTMLDivElement;
         const manaWrap = a.overlayEl.children[2] as HTMLDivElement;
         if (a.lastShowBars !== showBars) {
@@ -873,7 +986,7 @@ export class EngineController {
           this.emoteLastAt[side] = em.at;
           (bubble.children[0] as HTMLImageElement).src = `/assets/ui/emotes/${em.id}`;
         }
-        this.projVec.set(side === 0 ? -7.35 : 7.35, 1.55 + Math.sin(now * 0.006) * 0.06, 6.95).project(this.camera);
+        this.projVec.set(side === 0 ? -7.85 : 7.85, 1.55 + Math.sin(now * 0.006) * 0.06, BENCH_Z).project(this.camera);
         bubble.style.display = 'block';
         bubble.style.transform = `translate3d(${(this.projVec.x * 0.5 + 0.5) * cw}px, ${(-this.projVec.y * 0.5 + 0.5) * ch}px, 0) translate(-50%, -100%)`;
       } else {
@@ -884,19 +997,67 @@ export class EngineController {
     this.renderer.render(this.scene, this.camera);
   };
 
-  public dispose(): void {
-    cancelAnimationFrame(this.rafId);
-    window.removeEventListener('resize', this.handleResize);
-    this.input.dispose();
-    this.envRT.dispose();
+  /** Thorough match reset: releases all actors, mixers, VFX, floating text, pings, and combat SFX with zero leak */
+  public resetMatchScene(): void {
     for (const a of this.actors.values()) {
-      if (a.model) AssetManager.releaseBeast(a.model);
+      if (a.model) {
+        this.scene.remove(a.model.root);
+        AssetManager.releaseBeast(a.model);
+        a.model = null;
+      }
       a.overlayEl.remove();
     }
     this.actors.clear();
-    for (const av of this.avatarModels) AssetManager.releaseBeast(av);
+    this.shadowMesh.count = 0;
+    this.auraMesh.count = 0;
+    this.vfx.resetAll();
+    this.arena.resetMatchVisuals();
+    for (const f of this.floatingPool) {
+      f.active = false;
+      f.el.style.display = 'none';
+    }
+    for (const el of this.emoteEls) el.style.display = 'none';
+    this.shakeTime = 0;
+    this.shakeAmp = 0;
+    this.lastPhase = '';
+    this.lastLevel = -1;
+    this.lastElemHexKey = '';
+    this.lastLowHp = false;
+    AudioManager.stopAllSfx();
+    AssetManager.trimCache(24);
+  }
+
+  public disposeMatch(): void {
+    this.resetMatchScene();
+  }
+
+  public dispose(): void {
+    cancelAnimationFrame(this.rafId);
+    window.removeEventListener('resize', this.handleResize);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost, false);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestored, false);
+    this.resetMatchScene();
+    this.input.dispose();
+    for (let s = 0; s < 2; s++) {
+      const av = this.avatarModels[s];
+      if (av) {
+        this.scene.remove(av.root);
+        AssetManager.releaseBeast(av);
+        this.avatarModels[s] = null;
+      }
+    }
+    this.vfx.dispose();
+    this.arena.dispose();
+    this.shadowMesh.geometry.dispose();
+    (this.shadowMesh.material as THREE.Material).dispose();
+    this.auraMesh.geometry.dispose();
+    (this.auraMesh.material as THREE.Material).dispose();
+    this.envRT.dispose();
     for (const f of this.floatingPool) f.el.remove();
+    this.floatingPool.length = 0;
     for (const el of this.emoteEls) el.remove();
+    AssetManager.disposeAll();
+    this.scene.clear();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

@@ -24,7 +24,7 @@ export const ARENA_MODIFIERS: Record<ArenaModifierId, ArenaModifierDef> = {
     emote: 'emote_circle',
     color: '#38bdf8',
     skyTint: '#2563eb',
-    desc: 'Luật chuẩn mực: 3 Ô Nguyên Tố đặc biệt & Boss mỗi 5 Level.',
+    desc: 'Luật chuẩn mực: 4 Ô Linh Khí Lục Giác & Boss mỗi 5 Level (Vòng Cuối Lv.25).',
   },
   mod_forge: {
     id: 'mod_forge',
@@ -64,7 +64,7 @@ export const ARENA_MODIFIERS: Record<ArenaModifierId, ArenaModifierDef> = {
     emote: 'emote_exclamations',
     color: '#f43f5e',
     skyTint: '#be123c',
-    desc: 'Cuồng Nộ Overtime kích hoạt sớm từ giây 20 và cả đội +10% Tốc Đánh.',
+    desc: 'Cuồng Nộ Overtime kích hoạt sớm từ giây 32 và cả đội +10% Tốc Đánh.',
   },
 };
 
@@ -86,8 +86,8 @@ export const STARTER_COMPS: StarterCompDef[] = [
     name: 'Khủng Long Hỏa Ngục',
     difficulty: 'Dễ',
     focusTraits: ['dino', 'fire'],
-    coreBeasts: ['dino_raptor', 'dino_trike', 'dino_dilo', 'dino_ptera', 'dino_spino', 'dino_trex'],
-    summary: 'Gồng trâu tuyến đầu, giây 4 bùng nổ MaxHP/STVL rồi Cự Thú T-Rex 2 Slot dọn sân.',
+    coreBeasts: ['dino_raptor', 'dino_trike', 'dino_dilo', 'dino_ptera', 'dino_spino', 'dino_trex', 'apex_giganoto'],
+    summary: 'Gồng trâu tuyến đầu, giây 4 bùng nổ MaxHP/STVL rồi Thần Long Giganotosaurus 7G (2 Slot) dọn sân.',
     color: '#ef4444',
   },
   {
@@ -128,7 +128,8 @@ export interface AchievementDef {
 
 export const SESSION_ACHIEVEMENTS: AchievementDef[] = [
   { id: 'ach_first_3star', name: 'Đỉnh Cao Tinh Tú', emote: 'emote_stars', desc: 'Lần đầu hợp thể Linh Thú 3★ trong trận.' },
-  { id: 'ach_colossus_king', name: 'Chúa Tể Cự Thú', emote: 'emote_anger', desc: 'Triển khai Bạo Chúa T-Rex (Cự Thú 2 Slot duy nhất) ra chiến trường.' },
+  { id: 'ach_colossus_king', name: 'Chúa Tể Cự Thú', emote: 'emote_anger', desc: 'Triển khai Thần Long Giganotosaurus 7G (Cự Thú 2 Slot duy nhất) ra chiến trường.' },
+  { id: 'ach_final_boss_25', name: 'Chinh Phục Thần Thú Lv.25', emote: 'emote_stars', desc: 'Đánh bại Vòng Cuối Siêu Khó Level 25 — Đại Chiến Thần Thú Tối Thượng.' },
   { id: 'ach_endless_20', name: 'Bất Khuất Vô Tận', emote: 'emote_star', desc: 'Vượt qua Level 20 trong chế độ Vô Hạn.' },
   { id: 'ach_comeback', name: 'Lật Kèo Sinh Tử', emote: 'emote_heart', desc: 'Vượt qua thêm 3+ Level sau khi HP đội tụt xuống <= 25 HP.' },
   { id: 'ach_win_streak', name: 'Chuỗi Bất Bại', emote: 'emote_exclamations', desc: 'Đạt chuỗi thắng 6 Level liên tiếp.' },

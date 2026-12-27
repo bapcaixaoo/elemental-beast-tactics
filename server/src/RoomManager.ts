@@ -34,6 +34,7 @@ export class GameRoom {
 
   private combatInterval: ReturnType<typeof setInterval> | null = null;
   private phaseTimer: ReturnType<typeof setTimeout> | null = null;
+  private phaseSeq = 0;
   private disposed = false;
 
   constructor(roomId: string, mode: GameMode) {
@@ -139,17 +140,34 @@ export class GameRoom {
     }
   }
 
+  public getActiveTimerCount(): number {
+    return (this.combatInterval ? 1 : 0) + (this.phaseTimer ? 1 : 0);
+  }
+
+  public cleanupMatch(): void {
+    this.phaseSeq++;
+    this.clearTimers();
+    this.finishedAt = null;
+    this.session.cleanupMatch();
+  }
+
   private schedulePhaseDeadline(): void {
     if (this.phaseTimer) {
       clearTimeout(this.phaseTimer);
       this.phaseTimer = null;
     }
+    const expectedEpoch = this.session.matchEpoch;
+    const expectedSeq = this.phaseSeq;
     const ms = Math.max(250, this.session.phaseEndsAt - Date.now());
-    this.phaseTimer = setTimeout(() => this.onPhaseTimeout(), ms);
+    this.phaseTimer = setTimeout(() => {
+      this.phaseTimer = null;
+      this.onPhaseTimeout(expectedEpoch, expectedSeq);
+    }, ms);
   }
 
-  private onPhaseTimeout(): void {
+  private onPhaseTimeout(expectedEpoch: number, expectedSeq: number): void {
     if (this.disposed) return;
+    if (this.session.matchEpoch !== expectedEpoch || this.phaseSeq !== expectedSeq) return;
     if (this.session.phase === 'augment') {
       for (const s of this.session.getActiveSides()) {
         const ch = this.session.players[s].augmentChoices;
@@ -167,6 +185,7 @@ export class GameRoom {
 
   private afterPhaseTransition(): void {
     if (this.disposed) return;
+    this.phaseSeq++;
     const phase = this.session.phase;
 
     if (phase === 'combat') {
@@ -181,13 +200,14 @@ export class GameRoom {
 
     this.stopCombatLoop();
 
-    if (phase === 'game_over') {
-      this.finishedAt = Date.now();
+    if (phase === 'game_over' || phase === 'victory_final') {
+      this.clearTimers();
+      if (phase === 'game_over') this.finishedAt = Date.now();
       this.broadcastState();
       return;
     }
 
-    // Drain any deferred board+bench merge events emitted upon entering prep
+    // Drain any deferred board+bench merge / synergy events emitted upon entering prep
     for (const ev of this.session.drainEvents()) this.broadcastEvent(ev);
     this.schedulePhaseDeadline();
     this.broadcastState();
@@ -195,8 +215,15 @@ export class GameRoom {
 
   private startCombatLoop(): void {
     if (this.combatInterval) clearInterval(this.combatInterval);
+    const expectedEpoch = this.session.matchEpoch;
+    const expectedLevel = this.session.level;
     this.combatInterval = setInterval(() => {
-      if (this.disposed || this.session.phase !== 'combat') {
+      if (
+        this.disposed ||
+        this.session.phase !== 'combat' ||
+        this.session.matchEpoch !== expectedEpoch ||
+        this.session.level !== expectedLevel
+      ) {
         this.stopCombatLoop();
         return;
       }
@@ -321,7 +348,10 @@ export class GameRoom {
       case 'move_unit': {
         const res = s.moveUnit(side, msg.uid, msg.toLocation, msg.col, msg.row, msg.benchIndex);
         if (!res.ok) this.sendTo(side, { type: 'error', message: res.reason ?? 'Không thể di chuyển.' });
-        else this.broadcastState();
+        else {
+          for (const ev of s.drainEvents()) this.broadcastEvent(ev);
+          this.broadcastState();
+        }
         break;
       }
       case 'sell_unit': {
@@ -370,8 +400,32 @@ export class GameRoom {
         this.broadcastState();
         break;
       }
+      case 'ping_hex': {
+        if (s.pingHex(side, msg.col, msg.row, msg.kind)) {
+          for (const ev of s.drainEvents()) this.broadcastEvent(ev);
+        }
+        break;
+      }
+      case 'continue_endless': {
+        if (s.phase !== 'victory_final') return;
+        this.finishedAt = null;
+        if (s.continueEndless()) {
+          this.afterPhaseTransition();
+        }
+        break;
+      }
+      case 'leave_match': {
+        if (s.phase === 'game_over' || s.phase === 'victory_final') {
+          this.cleanupMatch();
+          s.phase = 'lobby';
+          this.broadcastState();
+        }
+        break;
+      }
       case 'rematch': {
-        if (s.phase !== 'game_over') return;
+        if (s.phase !== 'game_over' && s.phase !== 'victory_final') return;
+        this.clearTimers();
+        this.phaseSeq++;
         this.finishedAt = null;
         s.rematch();
         this.afterPhaseTransition();
@@ -382,18 +436,21 @@ export class GameRoom {
 
   public dispose(): void {
     this.disposed = true;
+    this.phaseSeq++;
     this.clearTimers();
     for (const s of [0, 1] as Side[]) {
       const ws = this.clients[s]?.ws;
-      if (ws && ws.readyState === 1) {
+      if (ws) {
         try {
-          ws.close(1000, 'Room closed');
+          ws.removeAllListeners();
+          if (ws.readyState === 1) ws.close(1000, 'Room closed');
         } catch {
           // ignore
         }
       }
       this.clients[s] = null;
     }
+    this.session.destroy();
   }
 }
 
@@ -478,6 +535,14 @@ export class RoomManager {
     }
     this.maybeStopGc();
     return removed;
+  }
+
+  public getActiveTimerCount(): number {
+    let total = this.gcTimer ? 1 : 0;
+    for (const room of this.rooms.values()) {
+      total += room.getActiveTimerCount();
+    }
+    return total;
   }
 
   public disposeAll(): void {

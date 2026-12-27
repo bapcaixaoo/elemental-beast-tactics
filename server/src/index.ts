@@ -15,10 +15,11 @@ const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
 const WS_HEARTBEAT_MS = 25_000;
 
-export function createHealthPayload(roomCount: number) {
+export function createHealthPayload(roomCount: number, activeTimers = 0) {
   return {
     ok: true,
     rooms: roomCount,
+    activeTimers,
     uptimeSec: Math.round(process.uptime()),
     memMB: Math.round((process.memoryUsage().rss / 1048576) * 10) / 10,
   };
@@ -41,7 +42,7 @@ export function createApp(roomManager: RoomManager) {
 
   const healthHandler = (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.status(200).json(createHealthPayload(roomManager.rooms.size));
+    res.status(200).json(createHealthPayload(roomManager.rooms.size, roomManager.getActiveTimerCount()));
   };
   app.get('/healthz', healthHandler);
   app.get('/health', healthHandler);
@@ -202,7 +203,11 @@ export function startServer(port = PORT, host = HOST) {
     });
 
     ws.on('close', () => {
-      if (ws.room) ws.room.detachSocket(ws);
+      const room = ws.room;
+      ws.room = undefined;
+      ws.side = undefined;
+      ws.removeAllListeners();
+      if (room) room.detachSocket(ws);
     });
   });
 

@@ -5,7 +5,7 @@ export type UnitRole = 'tank' | 'fighter' | 'assassin' | 'marksman' | 'mage' | '
 export interface BeastDef {
   id: string;
   name: string;
-  cost: 1 | 2 | 3 | 4 | 5;
+  cost: 1 | 2 | 3 | 4 | 5 | 7;
   origin: OriginId;
   element: ElementId;
   role: UnitRole;
@@ -204,21 +204,21 @@ export const BEAST_LIST: BeastDef[] = [
     origin: 'dino',
     element: 'fire',
     role: 'fighter',
-    slotCost: 2,
-    hp: [2850, 5700, 10830],
-    ad: [215, 398, 753],
-    armor: 74,
-    mr: 66,
+    slotCost: 1,
+    hp: [1650, 3300, 6270],
+    ad: [128, 236, 448],
+    armor: 54,
+    mr: 48,
     range: 1,
-    as: 0.84,
-    startMana: 45,
-    maxMana: 90,
+    as: 0.78,
+    startMana: 40,
+    maxMana: 95,
     skillName: 'Hơi Thở Diệt Thế',
-    skillDesc: 'Gầm Diệt Thế choáng 1.5s/2.0s/2.8s quanh mình, nhận Khiên 20% MaxHP & phun biển lửa 3 ô hex gây 560/960/1950 ST Hỏa + Thiêu Đốt 8%/10%/15% MaxHP.',
-    star3BonusDesc: 'Vua Cự Thú 2 Slot tối thượng: sát thương x3.8, biển lửa rộng 4 ô lục giác, thiêu đốt 15% MaxHP & giảm 15% Mana tối đa.',
+    skillDesc: 'Gầm Diệt Thế choáng 1.2s/1.6s/2.2s quanh mình, nhận Khiên 15% MaxHP & phun biển lửa 2 ô hex gây 390/700/1420 ST Hỏa + Thiêu Đốt 6%/8%/12% MaxHP.',
+    star3BonusDesc: 'Bạo Chúa 5G tối thượng: sát thương x3.8, biển lửa rộng 3 ô lục giác, thiêu đốt 12% MaxHP & giảm 15% Mana tối đa.',
     models: [A('dinosaur/tyrannosaurus-rex.glb'), A('dinosaur/tyrannosaurus-rex.glb'), A('dinosaur/tyrannosaurus-rex.glb')],
     hasEvolution: false,
-    baseScale: 1.42,
+    baseScale: 1.28,
     vfx: ['px2/fire/fire-breath', 'px2/explosions/fire-nova'],
   },
 
@@ -1184,6 +1184,81 @@ export const BEAST_LIST: BeastDef[] = [
     vfx: ['px2/arcane/polymorph-poof', 'px2/lightning/thunderclap'],
     projectileVfx: 'px2/projectiles/lightning-bolt-flight',
   },
+
+  // ============ THẦN THÚ 7 VÀNG (3 — DUY NHẤT 1 CON TỐN 2 SLOT) ============
+  {
+    id: 'apex_giganoto',
+    name: 'Thần Long Diệt Thế Giganotosaurus',
+    cost: 7,
+    origin: 'dino',
+    element: 'fire',
+    role: 'fighter',
+    slotCost: 2,
+    hp: [4200, 8400, 15960],
+    ad: [265, 490, 928],
+    armor: 84,
+    mr: 78,
+    range: 1,
+    as: 0.84,
+    startMana: 45,
+    maxMana: 100,
+    skillName: 'Địa Chấn Dung Nham Diệt Thế',
+    skillDesc: 'Gầm chấn động choáng địch bán kính 3 ô (1.6s/2.2s/3.2s), nhận Khiên 28% MaxHP, giáng mưa thiên thạch gây 580/1080/2200 ST Hỏa + Thiêu Đốt 9%/12%/16% MaxHP + Giảm 35% Giáp/KP (5s).',
+    star3BonusDesc: 'Cự Thú Đỉnh Cao 2 Slot tối thượng: thiên thạch phủ rộng 4 ô lục giác, sát thương cực đại, thiêu đốt 16% MaxHP & giảm 15% Mana tối đa.',
+    models: [A('dinosaur/giganotosaurus.glb'), A('dinosaur/giganotosaurus.glb'), A('dinosaur/giganotosaurus.glb')],
+    hasEvolution: false,
+    baseScale: 1.50,
+    vfx: ['px2/fire/meteor-strike', 'px2/fire/phoenix-burst'],
+  },
+  {
+    id: 'apex_livyatan',
+    name: 'Thái Cổ Cự Kình Livyatan',
+    cost: 7,
+    origin: 'ocean',
+    element: 'shadow',
+    role: 'mage',
+    slotCost: 1,
+    hp: [2350, 4700, 8930],
+    ad: [152, 281, 532],
+    armor: 56,
+    mr: 64,
+    range: 3,
+    as: 0.76,
+    startMana: 50,
+    maxMana: 95,
+    skillName: 'Vực Thẳm Hư Không Thủy Triều',
+    skillDesc: 'Tạo hố đen đại dương bán kính 2/3/4 ô hút địch vào 1 ô, gây 460/860/1750 ST Phép Hắc Ám, Câm Lặng 1.5s/2.0s/2.8s & kết liễu quái thường dưới 16%/22%/32% HP.',
+    star3BonusDesc: 'Hố đen mở rộng 4 ô lục giác, sát thương phép tăng cực đại, kết liễu dưới 32% HP & giảm 15% Mana tối đa.',
+    models: [A('fish/livyatan.glb'), A('fish/livyatan.glb'), A('fish/livyatan.glb')],
+    hasEvolution: false,
+    baseScale: 1.32,
+    vfx: ['px2/shadow/void-implosion', 'px1/water/water_nova'],
+    projectileVfx: 'px2/projectiles/shadow-bolt-flight',
+  },
+  {
+    id: 'apex_woolly_rhino',
+    name: 'Thánh Giáp Tê Giác Thái Cổ',
+    cost: 7,
+    origin: 'plains',
+    element: 'holy',
+    role: 'tank',
+    slotCost: 1,
+    hp: [2850, 5700, 10830],
+    ad: [142, 263, 497],
+    armor: 82,
+    mr: 82,
+    range: 1,
+    as: 0.70,
+    startMana: 50,
+    maxMana: 100,
+    skillName: 'Thánh Điện Bất Khả Xâm Phạm',
+    skillDesc: 'Húc địa chấn choáng địch trong 2/2/3 ô gây 340/640/1320 ST Thánh Quang, ban Khiên Thánh 24%/32%/45% MaxHP, giải khống chế & hồi 12%/16%/25% MaxHP cho 3/4/6 đồng minh thấp máu nhất.',
+    star3BonusDesc: 'Thánh Điện bảo hộ 6 đồng minh, Khiên 45% MaxHP, giải khống chế toàn đội & giảm 15% Mana tối đa.',
+    models: [A('jungle/woolly-rhinoceros.glb'), A('jungle/woolly-rhinoceros.glb'), A('jungle/woolly-rhinoceros.glb')],
+    hasEvolution: false,
+    baseScale: 1.30,
+    vfx: ['px2/holy/holy-smite', 'px2/holy/aegis-ward'],
+  },
 ];
 
 export const BEAST_DEFS: Record<string, BeastDef> = Object.fromEntries(BEAST_LIST.map((b) => [b.id, b]));
@@ -1194,6 +1269,7 @@ export const BEASTS_BY_COST: Record<number, BeastDef[]> = {
   3: BEAST_LIST.filter((b) => b.cost === 3),
   4: BEAST_LIST.filter((b) => b.cost === 4),
   5: BEAST_LIST.filter((b) => b.cost === 5),
+  7: BEAST_LIST.filter((b) => b.cost === 7),
 };
 
 export const SUMMON_DEFS: Record<string, SummonDef> = {
@@ -1298,12 +1374,12 @@ export const AVATAR_DEFS: AvatarDef[] = [
 export const PVE_MONSTER_DEFS: Record<string, PveMonsterDef> = {
   pve_yak: { id: 'pve_yak', name: 'Bò Tây Tạng Giữ Của', hp: 620, ad: 40, armor: 30, mr: 25, range: 1, as: 0.65, element: 'ice', model: A('cattle/mint-animated-domestic-yak.glb') },
   pve_barracuda: { id: 'pve_barracuda', name: 'Cá Nhồng Săn Mồi', hp: 480, ad: 56, armor: 20, mr: 20, range: 1, as: 0.85, element: 'lightning', model: A('fish/great-barracuda.glb') },
-  pve_anky: { id: 'pve_anky', name: 'Thiết Giáp Ankylosaurus', hp: 1450, ad: 62, armor: 55, mr: 45, range: 1, as: 0.62, element: 'poison', slotCost: 2, model: A('dinosaur/ankylosaurus.glb'), baseScale: 1.15 },
+  pve_anky: { id: 'pve_anky', name: 'Thiết Giáp Ankylosaurus', hp: 1450, ad: 62, armor: 55, mr: 45, range: 1, as: 0.62, element: 'poison', slotCost: 1, model: A('dinosaur/ankylosaurus.glb'), baseScale: 1.15 },
   pve_cavebear: { id: 'pve_cavebear', name: 'Gấu Hang Cuồng Bạo', hp: 1180, ad: 74, armor: 38, mr: 35, range: 1, as: 0.72, element: 'fire', model: A('bear/mint-animated-cave-bear.glb'), baseScale: 1.1 },
   pve_ptero: { id: 'pve_ptero', name: 'Quái Dực Cổ', hp: 720, ad: 60, armor: 25, mr: 28, range: 3, as: 0.8, element: 'shadow', model: A('reptile/mint-animated-pterodactyl-flying-reptile.glb') },
-  pve_giga: { id: 'pve_giga', name: 'Cự Boss Giganotosaurus', hp: 3600, ad: 128, armor: 65, mr: 55, range: 1, as: 0.75, element: 'fire', isBoss: true, slotCost: 2, model: A('dinosaur/giganotosaurus.glb'), baseScale: 1.45 },
-  pve_woolly_rhino: { id: 'pve_woolly_rhino', name: 'Tê Giác Lông Xoăn', hp: 2100, ad: 92, armor: 50, mr: 45, range: 1, as: 0.68, element: 'ice', slotCost: 2, model: A('jungle/woolly-rhinoceros.glb'), baseScale: 1.2 },
-  pve_livyatan: { id: 'pve_livyatan', name: 'Cự Kình Livyatan', hp: 2300, ad: 108, armor: 48, mr: 50, range: 2, as: 0.74, element: 'shadow', slotCost: 2, model: A('fish/livyatan.glb'), baseScale: 1.25 },
+  pve_giga: { id: 'pve_giga', name: 'Cự Boss Giganotosaurus', hp: 3600, ad: 128, armor: 65, mr: 55, range: 1, as: 0.75, element: 'fire', isBoss: true, slotCost: 1, model: A('dinosaur/giganotosaurus.glb'), baseScale: 1.45 },
+  pve_woolly_rhino: { id: 'pve_woolly_rhino', name: 'Tê Giác Lông Xoăn', hp: 2100, ad: 92, armor: 50, mr: 45, range: 1, as: 0.68, element: 'ice', slotCost: 1, model: A('jungle/woolly-rhinoceros.glb'), baseScale: 1.2 },
+  pve_livyatan: { id: 'pve_livyatan', name: 'Cự Kình Livyatan', hp: 2300, ad: 108, armor: 48, mr: 50, range: 2, as: 0.74, element: 'shadow', slotCost: 1, model: A('fish/livyatan.glb'), baseScale: 1.25 },
 };
 
 export function getBeastModel(defId: string, star: 1 | 2 | 3): string {

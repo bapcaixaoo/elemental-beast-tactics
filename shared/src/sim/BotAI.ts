@@ -3,7 +3,6 @@ import { BEAST_DEFS } from '../defs/beasts.js';
 import { combineSigils, isSigil } from '../defs/items.js';
 import type { OwnedUnit, Side } from '../protocol.js';
 import type { GameSession } from './GameSession.js';
-import { countBoardTraits } from './combatMath.js';
 
 export type BotStrategy = 'casual' | 'master';
 
@@ -69,17 +68,17 @@ export class BotAI {
     const scoreBeast = (defId: string): number => {
       const def = BEAST_DEFS[defId];
       if (!def) return 0;
-      let score = def.cost * 12 + (def.slotCost === 2 && isMaster ? 26 : 0);
+      let score = def.cost * 13 + (def.cost === 7 && isMaster ? 42 : 0) + (def.slotCost === 2 && isMaster ? 28 : 0);
       const ownedCopies = p.units.filter((u) => u.defId === defId).length;
-      if (ownedCopies >= 2) score += isMaster ? 180 : 85;
+      if (ownedCopies >= 2) score += isMaster ? 185 : 85;
       else if (ownedCopies === 1) score += isMaster ? 65 : 22;
 
       if (this.preferredTraits.has(def.origin)) score += isMaster ? 45 : 18;
       if (this.preferredTraits.has(def.element)) score += isMaster ? 42 : 16;
 
-      const boardTraits = countBoardTraits(session.getBoardUnits(side), p.emblemTrait);
+      const boardTraits = session.getCombinedTeamTraits();
       for (const bt of boardTraits) {
-        if (bt.id === def.origin || bt.id === def.element) score += isMaster ? 20 : 12;
+        if (bt.id === def.origin || bt.id === def.element) score += isMaster ? 24 : 12;
       }
       return score;
     };
@@ -102,10 +101,10 @@ export class BotAI {
     trimBench();
     doBuyLoop();
 
-    // Level up
-    const maxBuyLv = isMaster ? 10 : 6;
+    // Level up (Master climbs to Lv 12; Casual caps around Lv 7-8)
+    const maxBuyLv = isMaster ? 12 : 7;
     let xpGuard = 0;
-    while (p.level < maxBuyLv && p.gold >= BUY_XP_COST && xpGuard++ < (isMaster ? 6 : 2)) {
+    while (p.level < maxBuyLv && p.gold >= BUY_XP_COST && xpGuard++ < (isMaster ? 7 : 2)) {
       if (!isMaster && p.gold < 14) break;
       if (isMaster && p.gold - BUY_XP_COST < interestTarget && session.teamHp > 55 && session.level > 2) break;
       session.buyXp(side);
@@ -161,12 +160,12 @@ export class BotAI {
 
     const cols =
       session.mode === 'solo'
-        ? [3, 4, 2, 5, 1, 6, 0, 7]
+        ? [4, 5, 3, 6, 2, 7, 1, 8, 0, 9]
         : side === 0
-          ? [2, 3, 1, 0]
-          : [5, 4, 6, 7];
-    const frontRows = [4, 5];
-    const backRows = [6, 7];
+          ? [2, 3, 4, 1, 0]
+          : [7, 6, 5, 8, 9];
+    const frontRows = [5, 6];
+    const backRows = [7, 8, 9];
     const usedHex = new Set<string>();
 
     const placeAt = (u: OwnedUnit, c: number, r: number) => {
@@ -181,7 +180,7 @@ export class BotAI {
     const remaining = [...chosen];
     if (isMaster && session.elementalHexes.length > 0) {
       const colSet = new Set(cols);
-      const myHexes = session.elementalHexes.filter((h) => colSet.has(h.col) && h.row >= 4);
+      const myHexes = session.elementalHexes.filter((h) => colSet.has(h.col) && h.row >= 5);
       for (const eh of myHexes) {
         if (remaining.length === 0) break;
         const pickIdx = remaining.findIndex((u) => {
@@ -212,7 +211,7 @@ export class BotAI {
         if (placed) break;
       }
       if (!placed) {
-        for (const r of [4, 5, 6, 7]) {
+        for (const r of [5, 6, 7, 8, 9]) {
           for (const c of cols) {
             if (!usedHex.has(`${c},${r}`)) {
               placeAt(u, c, r);

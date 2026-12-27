@@ -1,5 +1,8 @@
 import {
+  COMBAT_AS_PACE_MULT,
+  COMBAT_HP_PACE_MULT,
   COMBAT_MAX_SEC,
+  COMBAT_SKILL_PACE_MULT,
   OVERTIME_START_SEC,
   STAR3_MANA_DISCOUNT,
   STAR_SKILL_MULT,
@@ -28,6 +31,7 @@ import {
 } from '../hexMath.js';
 import {
   UNIT_FLAG,
+  type CombatEndReason,
   type CombatEvent,
   type CombatFrameSnapshot,
   type DamageMeterEntry,
@@ -223,12 +227,23 @@ function round2(n: number): number {
 
 export interface CombatResult {
   winnerSide: 0 | 1 | 'draw'; // 0 = Ally win, 1 = Enemy win
+  endReason: CombatEndReason;
   durationSec: number;
   survivingAllies: number;
   survivingEnemies: number;
   bossAlive: boolean;
   bossSlain: boolean;
   damageMeter: DamageMeterEntry[];
+}
+
+export interface PendingSpawn {
+  team: 0 | 1;
+  ownerSide: 0 | 1 | 2;
+  summonId: string;
+  col: number;
+  row: number;
+  delay: number;
+  statScale?: number;
 }
 
 export class CombatSimulator {
@@ -245,7 +260,7 @@ export class CombatSimulator {
   public finished = false;
   public result: CombatResult | null = null;
 
-  /** Strict 8x8 occupancy lock: at every tick, each hex holds at most 1 alive unit */
+  /** Strict 10x10 occupancy lock: at every tick, each hex holds at most 1 alive unit */
   private occupancy: (SimUnit | null)[][] = Array.from({ length: HEX_ROWS }, () =>
     Array.from({ length: HEX_COLS }, () => null)
   );
@@ -256,6 +271,7 @@ export class CombatSimulator {
   private units: SimUnit[] = [];
   private bossStomps: BossStomp[] = [];
   private events: CombatEvent[] = [];
+  public pendingSpawns: PendingSpawn[] = [];
   private uidSeq = 1;
   private dinoRoar4Done = false;
   private dinoRoar12Done = false;
@@ -277,18 +293,18 @@ export class CombatSimulator {
     this.isBossLevel = enemyWave.isBoss;
     this.arenaModifier = options.arenaModifier ?? 'mod_balanced';
     this.elementalHexes = options.elementalHexes ?? [];
-    this.overtimeStartSec = this.arenaModifier === 'mod_blazing_arena' ? 20 : OVERTIME_START_SEC;
+    this.overtimeStartSec = this.arenaModifier === 'mod_blazing_arena' ? 32 : OVERTIME_START_SEC;
 
     this.allies = allies;
 
-    // Combined Co-op team trait map (all ally units share synergies!)
+    // Combined Co-op team trait map (all ally units & emblems from P1 + P2 share synergies!)
     const combinedUnits: OwnedUnit[] = [];
-    let primaryEmblem: TraitId | null = null;
+    const allyEmblems: TraitId[] = [];
     for (const a of allies) {
       combinedUnits.push(...a.units);
-      if (!primaryEmblem && a.emblemTrait) primaryEmblem = a.emblemTrait;
+      if (a.emblemTrait) allyEmblems.push(a.emblemTrait);
     }
-    this.teamTraitMap = getTraitMap(combinedUnits, primaryEmblem);
+    this.teamTraitMap = getTraitMap(combinedUnits, allyEmblems);
 
     const enemyAsOwned: OwnedUnit[] = enemyWave.units
       .filter((u) => BEAST_DEFS[u.defId])
@@ -304,14 +320,14 @@ export class CombatSimulator {
       }));
     this.enemyTraitMap = getTraitMap(enemyAsOwned, null);
 
-    // Spawn all ally units on lower half (row 4..7, facing UP -Z => Math.PI)
+    // Spawn all ally units on lower half (row 5..9, facing UP -Z => Math.PI)
     for (const a of allies) {
       for (const u of a.units) {
         this.spawnAllyUnit(u, a);
       }
     }
 
-    // Spawn all enemy wave units on upper half (row 0..3, facing DOWN +Z => 0)
+    // Spawn all enemy wave units on upper half (row 0..4, facing DOWN +Z => 0)
     for (const eu of enemyWave.units) {
       this.spawnEnemyUnit(eu);
     }
@@ -321,6 +337,26 @@ export class CombatSimulator {
     if (enemyWave.level >= 8) {
       this.applyCombatStartTraits(1);
     }
+  }
+
+  public queuePendingSpawn(spawn: PendingSpawn): void {
+    this.pendingSpawns.push(spawn);
+  }
+
+  public dispose(): void {
+    this.finished = true;
+    this.units.length = 0;
+    this.bossStomps.length = 0;
+    this.events.length = 0;
+    this.pendingSpawns.length = 0;
+    this.allies.length = 0;
+    this.elementalHexes.length = 0;
+    this.teamTraitMap.clear();
+    this.enemyTraitMap.clear();
+    for (let r = 0; r < this.occupancy.length; r++) {
+      this.occupancy[r].fill(null);
+    }
+    this.result = null;
   }
 
   private hasTeamAug(id: AugmentId): boolean {
@@ -375,16 +411,16 @@ export class CombatSimulator {
   private spawnAllyUnit(owned: OwnedUnit, army: AllyArmyInput): void {
     const def = BEAST_DEFS[owned.defId];
     if (!def) return;
-    const free = findNearestFreeHex({ col: owned.col, row: Math.max(4, Math.min(7, owned.row)) }, this.isOccupied);
+    const free = findNearestFreeHex({ col: owned.col, row: Math.max(5, Math.min(9, owned.row)) }, this.isOccupied);
     if (!free) return;
 
     const starIdx = owned.star - 1;
-    let maxHp = def.hp[starIdx];
+    let maxHp = def.hp[starIdx] * COMBAT_HP_PACE_MULT;
     let ad = def.ad[starIdx];
     let ap = 100;
     let armor = def.armor;
     let mr = def.mr;
-    let as = def.as;
+    let as = def.as * COMBAT_AS_PACE_MULT;
     let crit = 0.15;
     let lifesteal = 0;
     let dodge = 0;
@@ -436,7 +472,7 @@ export class CombatSimulator {
       as *= 1.18;
       ap += 18;
     }
-    if (this.hasSideAug(army.side, 'aug_g_colossus') && (def.slotCost === 2 || def.cost === 5)) {
+    if (this.hasSideAug(army.side, 'aug_g_colossus') && (def.slotCost === 2 || def.cost >= 5)) {
       maxHp *= 1.22;
       ad *= 1.18;
       maxMana = Math.round(maxMana * 0.85);
@@ -476,8 +512,8 @@ export class CombatSimulator {
     if (itemFlags.hasGlacierPlate) {
       shields.push({ amount: Math.round(maxHp * 0.18), remaining: 8 });
     }
-    // Vanguard frontline: rows 4..5
-    if (this.hasSideAug(army.side, 'aug_s_vanguard') && free.row <= 5) {
+    // Vanguard frontline: rows 5..6 on 10x10
+    if (this.hasSideAug(army.side, 'aug_s_vanguard') && free.row <= 6) {
       armor += 25;
       mr += 25;
       shields.push({ amount: Math.round(maxHp * 0.12), remaining: 10 });
@@ -497,6 +533,9 @@ export class CombatSimulator {
         shields.push({ amount: Math.round(maxHp * 0.22 * boost), remaining: 16 });
         armor += Math.round(25 * boost);
         mr += Math.round(25 * boost);
+      } else if (eHex.kind === 'fury_spire') {
+        dmgAmp += 0.18 * boost;
+        crit += 0.2 * boost;
       }
     }
 
@@ -527,7 +566,7 @@ export class CombatSimulator {
       toX: wp.x,
       toZ: wp.z,
       moveProgress: 1,
-      stepDuration: def.role === 'assassin' ? 0.34 : 0.48,
+      stepDuration: def.role === 'assassin' ? 0.46 : 0.64,
       yaw: PREP_YAW_ALLY,
       hp: finalMaxHp,
       maxHp: finalMaxHp,
@@ -595,21 +634,21 @@ export class CombatSimulator {
   }
 
   private spawnEnemyUnit(eu: EnemyWaveSpec['units'][number]): void {
-    const free = findNearestFreeHex({ col: eu.col, row: Math.max(0, Math.min(3, eu.row)) }, this.isOccupied);
+    const free = findNearestFreeHex({ col: eu.col, row: Math.max(0, Math.min(4, eu.row)) }, this.isOccupied);
     if (!free) return;
 
     const beastDef = BEAST_DEFS[eu.defId];
     const pveDef = PVE_MONSTER_DEFS[eu.defId];
     const starIdx = eu.star - 1;
 
-    let maxHp = beastDef ? beastDef.hp[starIdx] : (pveDef?.hp ?? 700) * (eu.star === 1 ? 1 : eu.star === 2 ? 1.8 : 3.0);
+    let maxHp = (beastDef ? beastDef.hp[starIdx] : (pveDef?.hp ?? 700) * (eu.star === 1 ? 1 : eu.star === 2 ? 1.8 : 3.0)) * COMBAT_HP_PACE_MULT;
     let ad = beastDef ? beastDef.ad[starIdx] : (pveDef?.ad ?? 50) * (eu.star === 1 ? 1 : eu.star === 2 ? 1.6 : 2.6);
     maxHp *= eu.hpMult;
     ad *= eu.adMult;
     let ap = 100;
     let armor = beastDef ? beastDef.armor : pveDef?.armor ?? 28;
     let mr = beastDef ? beastDef.mr : pveDef?.mr ?? 25;
-    let as = beastDef ? beastDef.as : pveDef?.as ?? 0.68;
+    let as = (beastDef ? beastDef.as : pveDef?.as ?? 0.68) * COMBAT_AS_PACE_MULT;
     let crit = 0.12;
     let lifesteal = 0;
     let startMana = beastDef ? beastDef.startMana : 0;
@@ -657,7 +696,7 @@ export class CombatSimulator {
       toX: wp.x,
       toZ: wp.z,
       moveProgress: 1,
-      stepDuration: eu.isBoss ? 0.58 : 0.5,
+      stepDuration: eu.isBoss ? 0.76 : 0.66,
       yaw: PREP_YAW_ENEMY,
       hp: finalMaxHp,
       maxHp: finalMaxHp,
@@ -804,7 +843,7 @@ export class CombatSimulator {
     const def = SUMMON_DEFS[summonId];
     const augMultHp = team === 0 && this.hasTeamAug('aug_g_summoner') ? 1.35 : 1;
     const augMultAd = team === 0 && this.hasTeamAug('aug_g_summoner') ? 1.3 : 1;
-    const maxHp = Math.round((copyFrom ? copyFrom.maxHp * statScale : def.hp) * augMultHp);
+    const maxHp = Math.round((copyFrom ? copyFrom.maxHp * statScale : def.hp * COMBAT_HP_PACE_MULT) * augMultHp);
     const ad = Math.round((copyFrom ? copyFrom.ad * statScale : def.ad) * augMultAd);
     const wp = hexToWorld(free.col, free.row);
     const uid = `sum_${team}_${this.uidSeq++}`;
@@ -831,7 +870,7 @@ export class CombatSimulator {
       toX: wp.x,
       toZ: wp.z,
       moveProgress: 1,
-      stepDuration: 0.44,
+      stepDuration: 0.58,
       yaw: team === 0 ? PREP_YAW_ALLY : PREP_YAW_ENEMY,
       hp: maxHp,
       maxHp,
@@ -841,8 +880,8 @@ export class CombatSimulator {
       armor: def.armor,
       mr: def.mr,
       rangeHex: def.range,
-      baseAs: def.as,
-      as: def.as,
+      baseAs: def.as * COMBAT_AS_PACE_MULT,
+      as: def.as * COMBAT_AS_PACE_MULT,
       crit: 0.12,
       lifesteal: 0,
       dodge: 0,
@@ -914,14 +953,14 @@ export class CombatSimulator {
   }
 
   private applyCombatStartTraits(team: 0 | 1): void {
-    const baseRow = team === 0 ? 5 : 2;
+    const baseRow = team === 0 ? 6 : 3;
     const ownerSide: 0 | 1 | 2 = team === 0 ? 0 : 2;
 
     const oceanT = this.traitTier(team, 'ocean');
     if (oceanT >= 2) {
       const n = oceanT >= 3 ? 2 : 1;
       for (let i = 0; i < n; i++) {
-        this.spawnSummon(team, ownerSide, 'summon_ray', i === 0 ? 2 : 5, baseRow);
+        this.spawnSummon(team, ownerSide, 'summon_ray', i === 0 ? 2 : 7, baseRow);
       }
     }
     if (oceanT >= 3) {
@@ -937,20 +976,20 @@ export class CombatSimulator {
     if (jungleT >= 2) {
       const n = jungleT >= 3 ? 2 : 1;
       for (let i = 0; i < n; i++) {
-        this.spawnSummon(team, ownerSide, 'summon_wolf', i === 0 ? 1 : 6, baseRow);
+        this.spawnSummon(team, ownerSide, 'summon_wolf', i === 0 ? 1 : 8, baseRow);
       }
     }
 
     const skyT = this.traitTier(team, 'sky');
     if (skyT >= 3) {
-      this.spawnSummon(team, ownerSide, 'summon_eagle', 3, team === 0 ? 7 : 0);
+      this.spawnSummon(team, ownerSide, 'summon_eagle', 4, team === 0 ? 9 : 0);
     }
 
     const plainsT = this.traitTier(team, 'plains');
     if (plainsT >= 2) {
       const n = plainsT >= 3 ? 2 : 1;
       for (let i = 0; i < n; i++) {
-        const sheep = this.spawnSummon(team, ownerSide, 'summon_sheep', i === 0 ? 3 : 4, team === 0 ? 4 : 3);
+        const sheep = this.spawnSummon(team, ownerSide, 'summon_sheep', i === 0 ? 4 : 5, team === 0 ? 5 : 4);
         if (sheep) {
           for (const e of this.units) {
             if (e.team !== team && e.alive && hexDistance(e, sheep) <= 2) {
@@ -970,14 +1009,14 @@ export class CombatSimulator {
       const scale = toonT === 1 ? 0.52 : toonT === 2 ? 0.72 : 1.0;
       const n = toonT >= 3 ? 2 : 1;
       for (let i = 0; i < n; i++) {
-        this.spawnSummon(team, ownerSide, 'summon_toon_spino', 3 + i, baseRow, scale, strongToon);
+        this.spawnSummon(team, ownerSide, 'summon_toon_spino', 4 + i, baseRow, scale, strongToon);
       }
     }
 
     // Assassins blink to a free hex behind enemy backline
     for (const u of this.units) {
       if (u.team === team && u.role === 'assassin' && !u.isSummon) {
-        const destRow = team === 0 ? 0 : 7;
+        const destRow = team === 0 ? 0 : 9;
         const free = findNearestFreeHex({ col: u.col, row: destRow }, this.isOccupied);
         if (free) {
           this.claimHex(u, free.col, free.row);
@@ -1147,7 +1186,7 @@ export class CombatSimulator {
 
     if (target.origin === 'butterfly' && this.traitTier(target.team, 'butterfly') >= 3 && !target.status.dodgeOnceUsed && target.hp > 0 && target.hp <= target.maxHp * 0.4) {
       target.status.dodgeOnceUsed = true;
-      const safe = findNearestFreeHex({ col: target.col, row: target.team === 0 ? 7 : 0 }, this.isOccupied);
+      const safe = findNearestFreeHex({ col: target.col, row: target.team === 0 ? 9 : 0 }, this.isOccupied);
       if (safe) {
         this.claimHex(target, safe.col, safe.row);
         const wp = hexToWorld(safe.col, safe.row);
@@ -1212,7 +1251,7 @@ export class CombatSimulator {
         killer.status.powerUpPct = Math.max(killer.status.powerUpPct, 0.25);
       }
       if (this.traitTier(killer.team, 'fire') >= 3) {
-        const boom = Math.round(target.maxHp * 0.18);
+        const boom = Math.min(750, Math.round(target.maxHp * 0.12));
         for (const e of this.units) {
           if (e.team !== killer.team && e.alive && hexDistance(e, target) <= 2) {
             this.dealDamage(killer, e, boom, 'magic', { element: 'fire' });
@@ -1424,7 +1463,7 @@ export class CombatSimulator {
     caster.yaw = computeFacingYaw(caster.x, caster.z, target.x, target.z);
 
     const apMult = caster.ap / 100;
-    const starSkillMult = STAR_SKILL_MULT[caster.star]; // 1.0 / 1.9 / 3.8!
+    const starSkillMult = STAR_SKILL_MULT[caster.star] * COMBAT_SKILL_PACE_MULT;
     const giantBonus = def.slotCost === 2 ? 1 : 0;
     const star3AoeBonus = caster.star === 3 ? 1 : 0;
     const extraTargets = caster.star === 3 ? 2 : 0;
@@ -1495,19 +1534,91 @@ export class CombatSimulator {
         .slice(0, n);
 
     switch (def.id) {
-      case 'dino_trex': {
-        // Sole 2-Slot Apex King — massive shield + wider stun & inferno breath!
-        const sh = Math.round(caster.maxHp * 0.2);
-        caster.shields.push({ amount: sh, remaining: 5 });
+      case 'apex_giganoto': {
+        // SOLE 2-Slot Apex Titan (7G): colossal shield, meteor storm, stun & armor/MR shred!
+        const sh = Math.round(caster.maxHp * 0.28);
+        caster.shields.push({ amount: sh, remaining: 5.5 });
         caster.meter.shielded += sh;
-        const radius = 2 + giantBonus + star3AoeBonus;
-        const stunDur = caster.star === 1 ? 1.5 : caster.star === 2 ? 2.0 : 2.8;
-        const baseDmg = caster.star === 1 ? 560 : caster.star === 2 ? 960 : 1950;
+        const radius = 3 + star3AoeBonus;
+        const stunDur = caster.star === 1 ? 1.6 : caster.star === 2 ? 2.2 : 3.2;
+        const baseDmg = (caster.star === 1 ? 580 : caster.star === 2 ? 1080 : 2200) * COMBAT_SKILL_PACE_MULT;
+        for (const f of aoeEnemies(caster, radius)) {
+          this.applyCc(f, 'stun', stunDur);
+          this.dealDamage(caster, f, baseDmg * apMult, 'magic', { isCrit: spellCrit() });
+          f.status.burnTimer = Math.max(f.status.burnTimer, 4.5);
+          f.status.burnDpsPct = Math.max(f.status.burnDpsPct, caster.star === 1 ? 0.09 : caster.star === 2 ? 0.12 : 0.16);
+          f.status.shredTimer = Math.max(f.status.shredTimer, 5);
+          f.status.shredPct = Math.max(f.status.shredPct, 0.35);
+          applyMagma(f);
+        }
+        break;
+      }
+      case 'apex_livyatan': {
+        // 7G 1-Slot Abyssal Leviathan: void vortex pull, silence & execute!
+        const radius = 2 + (caster.star >= 2 ? 1 : 0) + star3AoeBonus;
+        const silDur = caster.star === 1 ? 1.5 : caster.star === 2 ? 2.0 : 2.8;
+        const baseDmg = (caster.star === 1 ? 460 : caster.star === 2 ? 860 : 1750) * COMBAT_SKILL_PACE_MULT;
+        const execThreshold = caster.star === 1 ? 0.16 : caster.star === 2 ? 0.22 : 0.32;
+        for (const f of aoeEnemies(target, radius)) {
+          if (hexDistance(f, target) > 1) {
+            const bestNb = getHexNeighbors(f.col, f.row)
+              .filter((nb) => !this.isOccupied(nb.col, nb.row))
+              .sort((a, b) => hexDistance(a, target) - hexDistance(b, target))[0];
+            if (bestNb && hexDistance(bestNb, target) < hexDistance(f, target)) {
+              this.claimHex(f, bestNb.col, bestNb.row);
+              const wp = hexToWorld(bestNb.col, bestNb.row);
+              f.x = wp.x; f.z = wp.z; f.fromX = wp.x; f.fromZ = wp.z; f.toX = wp.x; f.toZ = wp.z; f.moveProgress = 1;
+            }
+          }
+          this.applyCc(f, 'silence', silDur);
+          this.dealDamage(caster, f, baseDmg * apMult, 'magic', { isCrit: spellCrit() });
+          if (f.alive && !f.isBoss && f.hp <= f.maxHp * execThreshold) {
+            f.hp = 0;
+            this.handleDeath(f, caster);
+          }
+          applyMagma(f);
+        }
+        break;
+      }
+      case 'apex_woolly_rhino': {
+        // 7G 1-Slot Holy Bastion Titan: AoE seismic stun + team holy shield, cleanse & heal!
+        const radius = 2 + star3AoeBonus;
+        const stunDur = caster.star === 1 ? 1.2 : caster.star === 2 ? 1.6 : 2.4;
+        const baseDmg = (caster.star === 1 ? 340 : caster.star === 2 ? 640 : 1320) * COMBAT_SKILL_PACE_MULT;
+        for (const f of aoeEnemies(caster, radius)) {
+          this.applyCc(f, 'stun', stunDur);
+          this.dealDamage(caster, f, baseDmg * apMult, 'magic', { isCrit: spellCrit() });
+          applyMagma(f);
+        }
+        const allyCount = caster.star === 1 ? 3 : caster.star === 2 ? 4 : 6;
+        const shPct = caster.star === 1 ? 0.24 : caster.star === 2 ? 0.32 : 0.45;
+        const healPct = caster.star === 1 ? 0.12 : caster.star === 2 ? 0.16 : 0.25;
+        for (const ally of lowAllies(allyCount)) {
+          const sh = Math.round(ally.maxHp * shPct);
+          ally.shields.push({ amount: sh, remaining: 5 });
+          caster.meter.shielded += sh;
+          ally.status.stun = 0;
+          ally.status.freeze = 0;
+          ally.status.silence = 0;
+          ally.status.burnTimer = 0;
+          ally.status.poisonTimer = 0;
+          this.healUnit(ally, ally.maxHp * healPct, caster);
+        }
+        break;
+      }
+      case 'dino_trex': {
+        // 5G 1-Slot Inferno King — shield + stun & inferno breath
+        const sh = Math.round(caster.maxHp * 0.15);
+        caster.shields.push({ amount: sh, remaining: 4.5 });
+        caster.meter.shielded += sh;
+        const radius = 2 + star3AoeBonus;
+        const stunDur = caster.star === 1 ? 1.2 : caster.star === 2 ? 1.6 : 2.2;
+        const baseDmg = (caster.star === 1 ? 390 : caster.star === 2 ? 700 : 1420) * COMBAT_SKILL_PACE_MULT;
         for (const f of aoeEnemies(caster, radius)) {
           this.applyCc(f, 'stun', stunDur);
           this.dealDamage(caster, f, baseDmg * apMult, 'magic', { isCrit: spellCrit() });
           f.status.burnTimer = 4;
-          f.status.burnDpsPct = Math.max(f.status.burnDpsPct, caster.star === 1 ? 0.08 : caster.star === 2 ? 0.1 : 0.15);
+          f.status.burnDpsPct = Math.max(f.status.burnDpsPct, caster.star === 1 ? 0.06 : caster.star === 2 ? 0.08 : 0.12);
           applyMagma(f);
         }
         break;
@@ -1710,6 +1821,16 @@ export class CombatSimulator {
     if (!this.overtime && this.t >= this.overtimeStartSec) {
       this.overtime = true;
       this.events.push({ type: 'overtime', t: this.t });
+    }
+
+    // Process delayed/pending spawns before unit logic & termination checks
+    for (let i = this.pendingSpawns.length - 1; i >= 0; i--) {
+      const ps = this.pendingSpawns[i];
+      ps.delay -= dt;
+      if (ps.delay <= 0) {
+        this.pendingSpawns.splice(i, 1);
+        this.spawnSummon(ps.team, ps.ownerSide, ps.summonId, ps.col, ps.row, ps.statScale ?? 1);
+      }
     }
 
     // Periodic trait timers
@@ -2000,23 +2121,44 @@ export class CombatSimulator {
       }
     }
 
-    const allyAlive = this.units.filter((u) => u.team === 0 && (u.alive || u.phoenixReviveTimer > 0 || u.cartoonReviveTimer > 0));
-    const enemyAlive = this.units.filter((u) => u.team === 1 && (u.alive || u.phoenixReviveTimer > 0 || u.cartoonReviveTimer > 0));
+    const hasPendingAlly = this.pendingSpawns.some((p) => p.team === 0);
+    const hasPendingEnemy = this.pendingSpawns.some((p) => p.team === 1);
+    const allyAlive = this.units.filter(
+      (u) => u.team === 0 && (u.alive || u.phoenixReviveTimer > 0 || u.cartoonReviveTimer > 0)
+    );
+    const enemyAlive = this.units.filter(
+      (u) => u.team === 1 && (u.alive || u.phoenixReviveTimer > 0 || u.cartoonReviveTimer > 0)
+    );
 
-    if (allyAlive.length === 0 || enemyAlive.length === 0 || this.t >= COMBAT_MAX_SEC) {
-      this.finishCombat(allyAlive, enemyAlive);
+    const alliesOut = allyAlive.length === 0 && !hasPendingAlly;
+    const enemiesOut = enemyAlive.length === 0 && !hasPendingEnemy;
+
+    if (alliesOut || enemiesOut || this.t >= COMBAT_MAX_SEC) {
+      const endReason: CombatEndReason = enemiesOut
+        ? 'enemies_eliminated'
+        : alliesOut
+          ? 'allies_eliminated'
+          : 'timeout';
+      this.finishCombat(allyAlive, enemyAlive, endReason);
     }
   }
 
-  private finishCombat(allyAlive: SimUnit[], enemyAlive: SimUnit[]): void {
+  private finishCombat(allyAlive: SimUnit[], enemyAlive: SimUnit[], endReason: CombatEndReason): void {
     this.finished = true;
     let winnerSide: 0 | 1 | 'draw' = 'draw';
-    if (allyAlive.length > 0 && enemyAlive.length === 0) winnerSide = 0;
-    else if (enemyAlive.length > 0 && allyAlive.length === 0) winnerSide = 1;
+    if (endReason === 'enemies_eliminated') {
+      winnerSide = allyAlive.length > 0 ? 0 : 'draw';
+    } else if (endReason === 'allies_eliminated') {
+      winnerSide = 1;
+    } else {
+      // Timeout: enemy wins if any enemy survived
+      winnerSide = enemyAlive.length === 0 ? 0 : 1;
+    }
 
     const bossUnit = this.units.find((u) => u.isBoss);
     this.result = {
       winnerSide,
+      endReason,
       durationSec: this.t,
       survivingAllies: allyAlive.length,
       survivingEnemies: enemyAlive.filter((u) => !u.isSummon).length,
@@ -2032,6 +2174,7 @@ export class CombatSimulator {
       type: 'round_end',
       winnerSide,
       damageTaken: 0,
+      endReason,
     });
   }
 

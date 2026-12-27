@@ -498,4 +498,54 @@ export class Vfx3DEngine {
       pr.trailMat.opacity = 0.55 * (1 - t);
     }
   }
+
+  public resetAll(): void {
+    for (const d of this.decals) {
+      d.active = false;
+      d.mesh.visible = false;
+    }
+    for (const p of this.pillars) {
+      p.active = false;
+      p.group.visible = false;
+    }
+    for (const dm of this.domes) {
+      dm.active = false;
+      dm.mesh.visible = false;
+    }
+    for (const b of this.billboards) {
+      b.active = false;
+      b.mesh.visible = false;
+    }
+    for (const pr of this.projectiles) {
+      pr.active = false;
+      pr.mesh.visible = false;
+      pr.trail.visible = false;
+    }
+  }
+
+  public dispose(): void {
+    this.resetAll();
+    for (const d of this.decals) d.mat.dispose();
+    for (const p of this.pillars) p.mat.dispose();
+    for (const dm of this.domes) dm.mat.dispose();
+    for (const b of this.billboards) b.mat.dispose();
+    for (const pr of this.projectiles) {
+      pr.mat.dispose();
+      pr.trailMat.dispose();
+    }
+    this.planeGeo.dispose();
+    this.billboardGeo.dispose();
+    this.cylGeo.dispose();
+    this.sphereGeo.dispose();
+    this.trailGeo.dispose();
+    this.projGeo.dispose();
+    for (const tex of this.textures.values()) tex.dispose();
+    this.textures.clear();
+    this.decals.length = 0;
+    this.pillars.length = 0;
+    this.domes.length = 0;
+    this.billboards.length = 0;
+    this.projectiles.length = 0;
+    this.group.clear();
+  }
 }

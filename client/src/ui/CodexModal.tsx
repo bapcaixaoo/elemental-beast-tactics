@@ -54,10 +54,10 @@ export function CodexModal() {
         <div className="ebt-codex-head">
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {([
-              ['beasts', 'Tất Cả Linh Thú (42)'],
+              ['beasts', `Tất Cả Linh Thú (${BEAST_LIST.length})`],
               ['traits', 'Tộc & Hệ (7 × 6)'],
               ['items', 'Trang Bị & Cổ Vật'],
-              ['rules', 'Luật Sàn Hex & Phím Tắt'],
+              ['rules', 'Luật Sàn 10×10 & Phím Tắt'],
             ] as const).map(([id, label]) => (
               <button
                 key={id}
@@ -87,7 +87,9 @@ export function CodexModal() {
                 />
                 <select value={costFilter} onChange={(e) => setCostFilter(Number(e.target.value))} className="ebt-input">
                   <option value={0}>Tất cả Bậc</option>
-                  {[1, 2, 3, 4, 5].map((c) => <option key={c} value={c}>{c}G</option>)}
+                  {[1, 2, 3, 4, 5, 7].map((c) => (
+                    <option key={c} value={c}>{c === 7 ? '7G (Thần Thú)' : `${c}G`}</option>
+                  ))}
                 </select>
                 <select value={originFilter} onChange={(e) => setOriginFilter(e.target.value as OriginId | 'all')} className="ebt-input">
                   <option value="all">Tất cả Tộc</option>
@@ -99,8 +101,8 @@ export function CodexModal() {
                 </select>
                 <select value={slotFilter} onChange={(e) => setSlotFilter(Number(e.target.value) as 0 | 1 | 2)} className="ebt-input">
                   <option value={0}>1 & 2 Slot</option>
-                  <option value={1}>1 Slot</option>
-                  <option value={2}>Vua Cự Thú 2 Slot (T-Rex)</option>
+                  <option value={1}>1 Slot (44 thú)</option>
+                  <option value={2}>Cự Thú 2 Slot (Giganotosaurus 7G)</option>
                 </select>
               </div>
 
@@ -124,7 +126,7 @@ export function CodexModal() {
                           background: active ? 'rgba(254,240,138,0.5)' : 'rgba(255,255,255,0.88)',
                         }}
                       >
-                        <div style={{ position: 'relative', width: 58, height: 58, borderRadius: 8, overflow: 'hidden', border: `1px solid ${TIER_COLORS[b.cost]}99`, background: '#e2f2fc', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <div style={{ position: 'relative', width: 58, height: 58, borderRadius: 8, overflow: 'hidden', border: `1px solid ${TIER_COLORS[b.cost]}99`, background: '#1e293b', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                           {p ? <img src={p} alt={b.name} decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <TraitIcon id={b.origin} size={28} />}
                           {b.slotCost === 2 && (
                             <span style={{ position: 'absolute', bottom: 1, right: 1, fontSize: 8.5, fontWeight: 900, background: '#f59e0b', color: '#0b1120', padding: '0 3px', borderRadius: 3 }}>2S</span>
@@ -146,7 +148,7 @@ export function CodexModal() {
                 {/* Right detail card */}
                 <div style={{ background: 'rgba(255,255,255,0.9)', borderRadius: 10, padding: 12, border: `2px solid ${TIER_COLORS[selected.cost]}`, overflowY: 'auto', color: '#0f172a' }}>
                   <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 8 }}>
-                    <div style={{ width: 72, height: 72, borderRadius: 10, overflow: 'hidden', border: `2px solid ${TIER_COLORS[selected.cost]}`, background: '#e2f2fc', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <div style={{ width: 72, height: 72, borderRadius: 10, overflow: 'hidden', border: `2px solid ${TIER_COLORS[selected.cost]}`, background: '#1e293b', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       {PortraitCache.getPortraitUrl(selected.id) ? (
                         <img src={PortraitCache.getPortraitUrl(selected.id)!} alt={selected.name} decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                       ) : (
@@ -299,15 +301,15 @@ export function CodexModal() {
           {tab === 'rules' && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, fontSize: 12, lineHeight: 1.5, color: '#0f172a' }}>
               <div style={{ padding: 12, borderRadius: 10, background: 'rgba(255,255,255,0.88)' }}>
-                <h4 style={{ margin: '0 0 6px', color: '#0369a1' }}>Sàn Lục Giác 8 × 8 Chia Ngang (Co-op Vô Hạn)</h4>
+                <h4 style={{ margin: '0 0 6px', color: '#0369a1' }}>Sàn Lục Giác 10 × 10 (100 Ô) & Max Level 12</h4>
                 <ul style={{ margin: 0, paddingLeft: 18, color: '#334155' }}>
-                  <li><b>Nửa trên (Hàng 0–3):</b> Đội hình Quái & Boss vô hạn Level.</li>
-                  <li><b>Nửa dưới (Hàng 4–7):</b> Phe Ta (Co-op chia Trái P1 / Phải P2 khi Chuẩn Bị; Solo xếp tự do cả 32 ô).</li>
-                  <li><b>Vào Giao Tranh:</b> Gỡ ranh giới — 6 hướng lục giác tự do bọc hậu, khóa cứng <b>1 con vật / 1 ô hex</b>.</li>
-                  <li><b>Vua Cự Thú 2 Slot (DUY NHẤT):</b> Chỉ <b>Bạo Chúa Hỏa Long T-Rex (5G)</b> tốn 2 Slot đội hình; 41 linh thú khác đều 1 Slot!</li>
-                  <li><b>Chặn roll tướng đã 3★:</b> Tướng nào bạn đã ghép 3★ sẽ tự biến mất khỏi Cửa Hàng của riêng bạn.</li>
-                  <li><b>Rơi Đồ & 21 Trang Bị:</b> Đầu trận tặng <b>2 Ấn</b>, mỗi 2 Level thường rơi thêm <b>1–2 Ấn</b>, Boss rơi <b>2–3 Ấn / Đồ Hoàn Chỉnh</b>; mọi cặp 2 Ấn (kể cả giống nhau) đều ghép thành <b>21 Trang Bị Hoàn Chỉnh</b>.</li>
-                  <li><b>HP 100 & Trừ máu nhẹ:</b> Thua mất <code>1 + quái sống (+2 Boss)</code>, trần tối đa <b>5/7/9 HP</b>. Thắng Boss hồi <b>+3 HP</b>!</li>
+                  <li><b>Nửa trên (Hàng 0–4, 50 ô):</b> Phe Địch/Boss tối đa <b>24 Slot</b> (Co-op) và mỗi loài tối đa <b>1 con 3★</b>.</li>
+                  <li><b>Nửa dưới (Hàng 5–9, 50 ô):</b> Co-op chia Trái P1 (<code>cột 0–4</code>, tối đa 12 Slot) / Phải P2 (<code>cột 5–9</code>, tối đa 12 Slot) → tổng <b>24 Slot</b>.</li>
+                  <li><b>Vào Giao Tranh:</b> Gỡ ranh giới — 6 hướng tự do bọc hậu, khóa cứng <b>1 con / 1 ô hex</b>. Chuẩn bị <b>25s</b>, Cuồng Nộ ở <b>42s</b>, tối đa <b>65s</b>.</li>
+                  <li><b>3 Thần Thú 7 Vàng & Luật 2 Slot Duy Nhất:</b> Chỉ <b>Thần Long Giganotosaurus (7G)</b> tốn <b>2 Slot</b>; 44 linh thú còn lại đều 1 Slot!</li>
+                  <li><b>Bể Tướng Chung & Chặn 3★ Cả Đội:</b> <code>1G–4G: 12</code>, <code>5G: 10</code>, <code>7G: 9</code> bản sao chung phòng. Khi P1 hoặc P2 lên 3★ loài X, cả 2 người đều không roll ra X nữa.</li>
+                  <li><b>Tộc/Hệ Chung Co-op:</b> Cộng gộp loài duy nhất của P1 + P2 và buff lên toàn bộ quân của cả 2 người chơi!</li>
+                  <li><b>Vòng Cuối Siêu Khó Level 25:</b> Hạ gục Đại Chiến Thần Thú (24 Slot) để thắng vinh quang hoặc tiếp tục <b>Endless Level 26+</b>!</li>
                 </ul>
               </div>
 
@@ -333,6 +335,7 @@ export function CodexModal() {
                     <span><b>E / X</b> Bán nhanh</span>
                     <span><b>B / I</b> Bách Khoa</span>
                     <span><b>Space</b> Sẵn Sàng</span>
+                    <span><b>Q / Alt+Click</b> Ping Ô</span>
                     <span><b>M / N</b> Nhạc nền</span>
                     <span><b>F / Esc</b> Full / Đóng</span>
                   </div>
@@ -340,7 +343,7 @@ export function CodexModal() {
               </div>
 
               <div style={{ gridColumn: '1 / -1', padding: 10, borderRadius: 10, background: 'rgba(255,255,255,0.88)' }}>
-                <h4 style={{ margin: '0 0 6px', color: '#7e22ce' }}>Tỷ Lệ Roll Theo Cấp (Lv 3–10)</h4>
+                <h4 style={{ margin: '0 0 6px', color: '#7e22ce' }}>Tỷ Lệ Roll Theo Cấp (Lv 1–12 • Bậc 1G–7G)</h4>
                 <table className="ebt-table">
                   <thead>
                     <tr>
@@ -350,6 +353,7 @@ export function CodexModal() {
                       <th>3G</th>
                       <th>4G</th>
                       <th>5G</th>
+                      <th style={{ color: '#a21caf' }}>7G</th>
                     </tr>
                   </thead>
                   <tbody>

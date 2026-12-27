@@ -18,6 +18,7 @@ class AudioManagerClass {
   private loadingBuffers = new Map<string, Promise<AudioBuffer | null>>();
   private lastPlayedAt = new Map<string, number>();
   private activeVoices = 0;
+  private activeSources = new Set<{ src: AudioBufferSourceNode; gain: GainNode }>();
 
   private bgmAudio: HTMLAudioElement | null = null;
   private currentBgmKey: string | null = null;
@@ -161,13 +162,50 @@ class AudioManagerClass {
       gain.gain.value = Math.max(0, Math.min(1, gainVal));
       src.connect(gain);
       gain.connect(this.ctx.destination);
+      const entry = { src, gain };
+      this.activeSources.add(entry);
       this.activeVoices++;
       src.onended = () => {
+        this.activeSources.delete(entry);
+        try {
+          src.disconnect();
+          gain.disconnect();
+        } catch {
+          // ignore
+        }
         this.activeVoices = Math.max(0, this.activeVoices - 1);
       };
       src.start(0);
     } catch {
       // ignore
+    }
+  }
+
+  public stopAllSfx(): void {
+    for (const entry of Array.from(this.activeSources)) {
+      try {
+        entry.src.onended = null;
+        entry.src.stop();
+        entry.src.disconnect();
+        entry.gain.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    this.activeSources.clear();
+    this.activeVoices = 0;
+    this.lastPlayedAt.clear();
+  }
+
+  public stopAll(): void {
+    this.stopAllSfx();
+    if (this.bgmAudio) {
+      try {
+        this.bgmAudio.pause();
+        this.bgmAudio.currentTime = 0;
+      } catch {
+        // ignore
+      }
     }
   }
 }

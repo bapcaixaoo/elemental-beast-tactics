@@ -1,61 +1,103 @@
 import { describe, expect, it } from 'vitest';
-import { BEAST_LIST, CombatSimulator, SeededRng, generateEnemyWave, type OwnedUnit } from '@ebt/shared';
+import {
+  BEAST_LIST,
+  CombatSimulator,
+  SeededRng,
+  calcWaveTotalSlots,
+  generateEnemyWave,
+  type OwnedUnit,
+} from '@ebt/shared';
 
-function makeCoopSideTeam(side: 0 | 1, offset: number): OwnedUnit[] {
-  const picks = BEAST_LIST.slice(offset, offset + 6);
-  return picks.map((b, i) => ({
-    uid: `perf_${side}_${i}`,
-    defId: b.id,
-    star: (i < 2 ? 3 : 2) as 2 | 3,
-    location: 'board',
-    col: side === 0 ? i % 4 : 4 + (i % 4),
-    row: 4 + Math.floor(i / 2),
-    benchIndex: -1,
-    items: i === 0 ? ['item_storm_rageblade', 'item_tyrant_bloodblade'] : i === 1 ? ['item_sunfire_aegis'] : [],
-  }));
+/** Builds a full 12-slot team for P1 (col 0..4, row 5..9) or P2 (col 5..9, row 5..9) -> 24 total ally slots! */
+function makeFull12SlotCoopTeam(side: 0 | 1, offset: number): OwnedUnit[] {
+  const oneSlotBeasts = BEAST_LIST.filter((b) => b.slotCost === 1);
+  const units: OwnedUnit[] = [];
+  let slots = 0;
+
+  if (side === 0) {
+    // Include the sole 2-slot 7G apex_giganoto (2 slots) + 10 single-slot beasts = 12 slots
+    units.push({
+      uid: `perf_${side}_apex`,
+      defId: 'apex_giganoto',
+      star: 3,
+      location: 'board',
+      col: 2,
+      row: 5,
+      benchIndex: -1,
+      items: ['item_inferno_greatsword', 'item_tyrant_bloodblade'],
+    });
+    slots += 2;
+  }
+
+  let i = 0;
+  while (slots < 12) {
+    const b = oneSlotBeasts[(offset + i) % oneSlotBeasts.length];
+    const col = side === 0 ? i % 5 : 5 + (i % 5);
+    const row = 5 + Math.floor(i / 5);
+    const adjCol = side === 0 && col === 2 && row === 5 ? 4 : col;
+    const adjRow = side === 0 && col === 2 && row === 5 ? 7 : row;
+    units.push({
+      uid: `perf_${side}_${i}`,
+      defId: b.id,
+      star: (i < 3 ? 3 : 2) as 2 | 3,
+      location: 'board',
+      col: adjCol,
+      row: adjRow,
+      benchIndex: -1,
+      items: i === 0 ? ['item_storm_rageblade', 'item_sunfire_aegis'] : [],
+    });
+    slots += 1;
+    i++;
+  }
+  return units;
 }
 
-describe('Render Free 0.1 CPU Performance Stress Test (Co-op Endless Lv 25-30 on 8x8 Hex Grid)', () => {
-  it('simulates Level 25-30 Boss & Elite Co-op combat under 10 ms/tick average with zero hex overlaps', () => {
+describe('Render Free 0.1 CPU Performance Stress Test (24 vs 24 Slots on 10x10 Hex Grid)', () => {
+  it('simulates full 24 vs 24 Level 25-30 Boss & Elite Co-op combat under 10 ms/tick average with zero hex overlaps', () => {
     const t0 = performance.now();
     let totalTicks = 0;
 
-    for (let run = 0; run < 20; run++) {
+    for (let run = 0; run < 16; run++) {
       const level = 25 + (run % 6);
       const rng = new SeededRng(9000 + run);
       const wave = generateEnemyWave(level, 2, rng);
+      expect(calcWaveTotalSlots(wave.units)).toBeLessThanOrEqual(24);
 
       const sim = new CombatSimulator(
         [
           {
             side: 0,
-            units: makeCoopSideTeam(0, (run * 3) % 24),
+            units: makeFull12SlotCoopTeam(0, (run * 3) % 30),
             augments: ['aug_d_star_forge', 'aug_g_summoner', 'aug_s_vanguard'],
             emblemTrait: 'ocean',
             pactBonusRounds: 0,
           },
           {
             side: 1,
-            units: makeCoopSideTeam(1, (run * 5 + 10) % 24),
-            augments: ['aug_d_legend', 'aug_g_colossus', 'aug_s_hex_blessing'],
-            emblemTrait: 'cartoon',
+            units: makeFull12SlotCoopTeam(1, (run * 5 + 11) % 30),
+            augments: ['aug_g_colossus', 'aug_s_hex_blessing', 'aug_d_legend'],
+            emblemTrait: 'dino',
             pactBonusRounds: 0,
           },
         ],
         wave,
         {
-          seed: 2000 + run,
+          seed: 5000 + run,
+          arenaModifier: 'mod_elemental_nexus',
           elementalHexes: [
-            { col: 1, row: 5, kind: 'ember' },
-            { col: 6, row: 5, kind: 'bastion' },
-            { col: 3, row: 6, kind: 'mana_well' },
+            { col: 2, row: 6, kind: 'ember' },
+            { col: 5, row: 5, kind: 'bastion' },
+            { col: 8, row: 8, kind: 'mana_well' },
+            { col: 3, row: 7, kind: 'fury_spire' },
           ],
         }
       );
 
-      while (!sim.finished && totalTicks < 20 * 450) {
+      let ticksThisRun = 0;
+      while (!sim.finished && ticksThisRun < 700) {
         sim.step(0.1);
         totalTicks++;
+        ticksThisRun++;
         expect(sim.verifySingleUnitPerHex()).toBe(true);
       }
 
@@ -65,12 +107,15 @@ describe('Render Free 0.1 CPU Performance Stress Test (Co-op Endless Lv 25-30 on
         expect(Number.isFinite(u[8])).toBe(true);
         expect(Number.isFinite(u[10])).toBe(true);
       }
+      sim.dispose();
     }
 
     const elapsedMs = performance.now() - t0;
     const avgMsPerTick = elapsedMs / totalTicks;
     const rssMB = process.memoryUsage().rss / 1048576;
-    console.log(`[PERF HEX] ${totalTicks} ticks in ${elapsedMs.toFixed(1)}ms | avg ${avgMsPerTick.toFixed(3)} ms/tick | RSS ${rssMB.toFixed(1)} MB`);
+    console.log(
+      `[PERF 10x10 24v24] ${totalTicks} ticks in ${elapsedMs.toFixed(1)}ms | avg ${avgMsPerTick.toFixed(3)} ms/tick | RSS ${rssMB.toFixed(1)} MB`
+    );
     expect(avgMsPerTick).toBeLessThan(10);
     expect(rssMB).toBeLessThan(350);
   });

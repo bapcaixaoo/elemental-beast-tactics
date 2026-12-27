@@ -9,14 +9,14 @@ export {
   BENCH_Z,
 } from './hexMath.js';
 
-export const BOARD_COLS = 8;
-export const BOARD_ROWS = 8;
+export const BOARD_COLS = 10;
+export const BOARD_ROWS = 10;
 
 export const START_HP = 100;
 export const LOW_HP_WARNING = 25;
 export const START_GOLD = 8;
 export const START_LEVEL = 3;
-export const MAX_LEVEL = 10;
+export const MAX_LEVEL = 12;
 export const MAX_ITEMS_PER_UNIT = 3;
 export const SHOP_SIZE = 5;
 export const ROLL_COST = 2;
@@ -29,10 +29,19 @@ export const TICK_MS = 1000 / TICK_HZ;
 export const TICK_DT = 1 / TICK_HZ;
 
 export const AUGMENT_DURATION_SEC = 20;
-export const PREP_DURATION_SEC = 26;
-export const COMBAT_MAX_SEC = 40;
-export const OVERTIME_START_SEC = 25;
-export const ROUND_RESULT_SEC = 2.6;
+export const PREP_DURATION_SEC = 25;
+export const COMBAT_MAX_SEC = 65;
+export const OVERTIME_START_SEC = 42;
+export const ROUND_RESULT_SEC = 2.2;
+
+export const FINAL_BOSS_LEVEL = 25;
+export const ENEMY_MAX_SLOTS_COOP = 24;
+export const ENEMY_MAX_SLOTS_SOLO = 14;
+
+/** Tactical slower combat pacing multipliers for readable 18-32s fights */
+export const COMBAT_HP_PACE_MULT = 1.28;
+export const COMBAT_AS_PACE_MULT = 0.70;
+export const COMBAT_SKILL_PACE_MULT = 0.82;
 
 export const MAX_ROOMS = 20;
 export const RECONNECT_GRACE_MS = 45_000;
@@ -41,7 +50,7 @@ export const FINISHED_ROOM_GC_MS = 5 * 60_000;
 export const STALE_ROOM_GC_MS = 20 * 60_000;
 export const MAX_CHAT_HISTORY = 30;
 
-export const AUGMENT_LEVELS = [1, 5, 10, 15] as const;
+export const AUGMENT_LEVELS = [1, 5, 10, 15, 20] as const;
 export const BOSS_INTERVAL = 5;
 export const BOSS_WIN_HEAL_HP = 3;
 
@@ -91,34 +100,46 @@ export function getModelFacingOffsetY(url: string): number {
 }
 
 export const POOL_COUNTS: Record<number, number> = {
-  1: 18,
-  2: 15,
-  3: 13,
-  4: 11,
-  5: 9,
+  1: 12,
+  2: 12,
+  3: 12,
+  4: 12,
+  5: 10,
+  7: 9,
 };
+export const SHARED_POOL_SIZES = POOL_COUNTS;
 
 export const LEVEL_XP_REQ: Record<number, number> = {
+  1: 2,
+  2: 2,
   3: 4,
   4: 8,
-  5: 14,
-  6: 22,
-  7: 32,
-  8: 44,
-  9: 60,
-  10: 0,
+  5: 12,
+  6: 18,
+  7: 26,
+  8: 34,
+  9: 44,
+  10: 56,
+  11: 68,
+  12: 0,
 };
 
-/** Shop tier odds [1G, 2G, 3G, 4G, 5G] summing to 100 */
-export const SHOP_ODDS: Record<number, [number, number, number, number, number]> = {
-  3: [75, 25, 0, 0, 0],
-  4: [55, 30, 15, 0, 0],
-  5: [40, 35, 20, 5, 0],
-  6: [25, 35, 28, 12, 0],
-  7: [18, 28, 30, 20, 4],
-  8: [12, 20, 28, 28, 12],
-  9: [8, 14, 22, 31, 25],
-  10: [5, 10, 18, 32, 35],
+export const SHOP_TIERS = [1, 2, 3, 4, 5, 7] as const;
+
+/** Shop tier odds [1G, 2G, 3G, 4G, 5G, 7G] summing to 100 for every level 1..12 */
+export const SHOP_ODDS: Record<number, [number, number, number, number, number, number]> = {
+  1:  [100,  0,  0,  0,  0,  0],
+  2:  [ 85, 15,  0,  0,  0,  0],
+  3:  [ 75, 25,  0,  0,  0,  0],
+  4:  [ 55, 30, 15,  0,  0,  0],
+  5:  [ 40, 35, 20,  5,  0,  0],
+  6:  [ 25, 35, 28, 12,  0,  0],
+  7:  [ 18, 28, 30, 20,  4,  0],
+  8:  [ 12, 20, 28, 26, 12,  2],
+  9:  [  8, 14, 22, 28, 22,  6],
+  10: [  5, 10, 16, 29, 28, 12],
+  11: [  3,  7, 13, 25, 32, 20],
+  12: [  2,  5, 10, 21, 32, 30],
 };
 
 /** Sell value by [cost][star] */
@@ -128,6 +149,7 @@ export const SELL_VALUES: Record<number, Record<1 | 2 | 3, number>> = {
   3: { 1: 3, 2: 8, 3: 26 },
   4: { 1: 4, 2: 11, 3: 35 },
   5: { 1: 5, 2: 14, 3: 44 },
+  7: { 1: 7, 2: 20, 3: 62 },
 };
 
 export function baseRoundIncome(level: number): number {
@@ -164,7 +186,7 @@ export function getElementCounterMultiplier(attacker: ElementId, defender: Eleme
 }
 
 /** Special Elemental Hex Tiles (creative hex-board tactical mechanic) */
-export type ElementalHexKind = 'ember' | 'mana_well' | 'bastion';
+export type ElementalHexKind = 'ember' | 'mana_well' | 'bastion' | 'fury_spire';
 
 export interface ElementalHexTile {
   col: number;
@@ -202,6 +224,13 @@ export const ELEMENTAL_HEX_DEFS: Record<ElementalHexKind, ElementalHexDef> = {
     shortTag: '+GIÁP',
     desc: 'Linh thú đứng tại đây đầu trận nhận Khiên 22% MaxHP & +25 Giáp/KP.',
   },
+  fury_spire: {
+    kind: 'fury_spire',
+    name: 'Ô Chiến Ý',
+    color: '#e879f9',
+    shortTag: '+ST',
+    desc: 'Linh thú đứng tại đây đầu trận nhận +18% Sát Thương & +20% Chí Mạng.',
+  },
 };
 
 export const TIER_COLORS: Record<number, string> = {
@@ -210,6 +239,7 @@ export const TIER_COLORS: Record<number, string> = {
   3: '#38bdf8',
   4: '#c084fc',
   5: '#f59e0b',
+  7: '#e879f9',
 };
 
 export const ELEMENT_COLORS: Record<ElementId, string> = {

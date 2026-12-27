@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
-import { COMBAT_MAX_SEC, LOW_HP_WARNING } from '@ebt/shared';
+import { COMBAT_MAX_SEC, FINAL_BOSS_LEVEL, LOW_HP_WARNING } from '@ebt/shared';
 import { useGameStore } from '../store/gameStore';
 import { NetClient } from '../net/NetClient';
 import { AudioManager } from '../audio/AudioManager';
 import { EmoteIcon } from './EmoteIcon';
+
+const BOSS_MILESTONES = [5, 10, 15, 20, FINAL_BOSS_LEVEL] as const;
 
 export function TopBar() {
   const st = useGameStore((s) => s.roomState);
@@ -14,6 +16,8 @@ export function TopBar() {
   const setAudioMuted = useGameStore((s) => s.setAudioMuted);
   const codexOpen = useGameStore((s) => s.codexOpen);
   const setCodexOpen = useGameStore((s) => s.setCodexOpen);
+  const pingMode = useGameStore((s) => s.pingMode);
+  const setPingMode = useGameStore((s) => s.setPingMode);
 
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -39,11 +43,13 @@ export function TopBar() {
         ? 'CHUẨN BỊ'
         : st.phase === 'combat'
           ? combatOvertime
-            ? 'CUỒNG NỘ'
+            ? 'CUỒNG NỘ! x2 TĐ'
             : 'GIAO TRANH'
           : st.phase === 'round_result'
             ? 'KẾT QUẢ'
-            : 'KẾT THÚC';
+            : st.phase === 'victory_final'
+              ? 'PHÁ ĐẢO!'
+              : 'KẾT THÚC';
 
   return (
     <div className="panel ebt-topbar">
@@ -73,15 +79,36 @@ export function TopBar() {
         )}
       </div>
 
-      {/* Center: Endless Level + Timer + Ready */}
+      {/* Center: Level + Boss Milestone Road (5/10/15/20/25) + Timer + Ready */}
       <div className="ebt-topbar-group">
-        <div className={`ebt-level-pill ${st.isBossLevel ? 'boss' : ''} ${combatOvertime ? 'ot' : ''}`}>
-          {st.isBossLevel && <EmoteIcon name="emote_alert" size={14} />}
+        <div className={`ebt-level-pill ${st.isFinalBoss ? 'final-boss' : st.isBossLevel ? 'boss' : ''} ${combatOvertime ? 'ot' : ''}`}>
+          {(st.isBossLevel || st.isFinalBoss) && <EmoteIcon name={st.isFinalBoss ? 'emote_exclamations' : 'emote_alert'} size={14} />}
           <span className="lv-text">
-            LEVEL {st.level} {st.isBossLevel ? '• BOSS' : ''}
+            {st.isFinalBoss
+              ? `VÒNG CUỐI • LV.${st.level}`
+              : st.level > FINAL_BOSS_LEVEL
+                ? `ENDLESS LV.${st.level}`
+                : `LEVEL ${st.level}${st.isBossLevel ? ' • BOSS' : ''}`}
           </span>
           <span className="ph-text">{phaseLabel}</span>
           <span className="tm-text">{secLeft}s</span>
+        </div>
+
+        {/* Compact Road-to-Lv.25 Boss Milestone Pips */}
+        <div className="ebt-milestone-bar" title="Cột mốc Boss: Level 5 · 10 · 15 · 20 · Vòng Cuối 25">
+          {BOSS_MILESTONES.map((ms) => {
+            const cleared = st.level > ms;
+            const current = st.level === ms;
+            return (
+              <span
+                key={ms}
+                className={`ebt-ms-pip ${cleared ? 'done' : ''} ${current ? 'now' : ''} ${ms === FINAL_BOSS_LEVEL ? 'final' : ''}`}
+              >
+                {ms === FINAL_BOSS_LEVEL ? `👑${ms}` : ms}
+              </span>
+            );
+          })}
+          {st.level > FINAL_BOSS_LEVEL && <span className="ebt-ms-pip done">∞</span>}
         </div>
 
         {st.phase === 'prep' && (
@@ -98,7 +125,7 @@ export function TopBar() {
         )}
       </div>
 
-      {/* Right: Co-op Gold Gift + Codex Book + Mute + Fullscreen (ZERO Settings bloat!) */}
+      {/* Right: Co-op Gold Gift + Tactical Ping [Q] + Codex Book + Mute + Fullscreen */}
       <div className="ebt-topbar-group">
         {st.mode === 'coop' && (st.phase === 'prep' || st.phase === 'combat') && (
           <div style={{ display: 'flex', gap: 4 }}>
@@ -120,6 +147,18 @@ export function TopBar() {
             ))}
           </div>
         )}
+
+        <button
+          className={`btn icon-btn ${pingMode ? 'btn-gold' : ''}`}
+          title="Ping Ô Lục Giác Co-op [Q] hoặc Alt + Click"
+          onClick={() => {
+            setPingMode(!pingMode);
+            AudioManager.playSfx('ui_select');
+          }}
+        >
+          <EmoteIcon name="emote_exclamation" size={15} />
+          <span className="key-mini">Q</span>
+        </button>
 
         <button
           className={`btn icon-btn ${codexOpen ? 'btn-primary' : ''}`}

@@ -15,6 +15,7 @@ class NetClientClass {
   private engine: EngineController | null = null;
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private slowTimer: ReturnType<typeof setTimeout> | null = null;
   private lastHello: Omit<Extract<ClientMsg, { type: 'hello' }>, 'type'> | null = null;
 
   public bindEngine(engine: EngineController | null): void {
@@ -63,7 +64,11 @@ class NetClientClass {
 
     store.setConnStatus('connecting', '');
 
-    const slowTimer = setTimeout(() => {
+    if (this.slowTimer) {
+      clearTimeout(this.slowTimer);
+      this.slowTimer = null;
+    }
+    this.slowTimer = setTimeout(() => {
       useGameStore
         .getState()
         .setConnStatus('waking', 'Đang đánh thức máy chủ Render Free (có thể mất 10–45 giây)...');
@@ -76,19 +81,54 @@ class NetClientClass {
       useGameStore
         .getState()
         .setConnStatus('waking', 'Máy chủ đang khởi động lại — sẽ tự kết nối lại...');
-      clearTimeout(slowTimer);
+      if (this.slowTimer) {
+        clearTimeout(this.slowTimer);
+        this.slowTimer = null;
+      }
       this.scheduleReconnect();
       return;
     }
-    clearTimeout(slowTimer);
+    if (this.slowTimer) {
+      clearTimeout(this.slowTimer);
+      this.slowTimer = null;
+    }
 
     this.openSocket();
   }
 
+  public disconnect(): void {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.slowTimer) {
+      clearTimeout(this.slowTimer);
+      this.slowTimer = null;
+    }
+    if (this.ws) {
+      const old = this.ws;
+      this.ws = null;
+      old.onopen = null;
+      old.onmessage = null;
+      old.onclose = null;
+      old.onerror = null;
+      try {
+        old.close(1000, 'Client disconnect');
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   private openSocket(): void {
     if (this.ws) {
-      try { this.ws.close(); } catch { /* ignore */ }
+      const old = this.ws;
       this.ws = null;
+      old.onopen = null;
+      old.onmessage = null;
+      old.onclose = null;
+      old.onerror = null;
+      try { old.close(); } catch { /* ignore */ }
     }
 
     const ws = new WebSocket(this.getWsUrl());

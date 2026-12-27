@@ -801,14 +801,20 @@ const PLAYABLE_PORTRAITS = [
   { id: 'toon_zebra', cost: 3, relGlb: 'cartoon/cartoon-zebra.glb' },
   { id: 'toon_elephant', cost: 4, relGlb: 'cartoon/cartoon-elephant.glb' },
   { id: 'toon_trex', cost: 5, relGlb: 'cartoon/cartoon-t-rex.glb' },
+  // Thần Thú 7 Vàng (3)
+  { id: 'apex_giganoto', cost: 7, relGlb: 'dinosaur/giganotosaurus.glb' },
+  { id: 'apex_livyatan', cost: 7, relGlb: 'fish/livyatan.glb' },
+  { id: 'apex_woolly_rhino', cost: 7, relGlb: 'jungle/woolly-rhinoceros.glb' },
 ];
 
+/** High-contrast medium-dark jewel radial gradients [center, edge] so BOTH white & dark beasts pop sharply */
 const TIER_PORTRAIT_BG = {
-  1: [203, 213, 225], // soft slate
-  2: [167, 243, 208], // sunlit mint
-  3: [186, 230, 253], // sunlit sky
-  4: [233, 213, 255], // sunlit lavender
-  5: [254, 240, 138], // sunlit gold
+  1: { center: [76, 94, 118], edge: [36, 48, 66] },    // cool slate-steel
+  2: { center: [42, 118, 92], edge: [20, 64, 52] },    // emerald jade
+  3: { center: [36, 108, 158], edge: [18, 56, 92] },   // sapphire ocean
+  4: { center: [106, 62, 158], edge: [54, 28, 88] },   // royal amethyst
+  5: { center: [164, 108, 30], edge: [84, 50, 14] },   // burnished gold
+  7: { center: [184, 78, 142], edge: [72, 24, 96] },   // royal gold-violet prismatic
 };
 
 function transformPoint(m, x, y, z) {
@@ -934,18 +940,19 @@ async function renderBeastPortraitWebp(glbPath, outPath, cost, io, sharpMod) {
   const zBuf = new Float32Array(SIZE * SIZE);
   zBuf.fill(Infinity);
 
-  // Bright sunlit tier-tinted radial gradient background
-  const tierRgb = TIER_PORTRAIT_BG[cost] ?? [203, 213, 225];
+  // High-contrast medium-dark tier-tinted radial gradient background (crisp for white & dark beasts!)
+  const tierGrad = TIER_PORTRAIT_BG[cost] ?? TIER_PORTRAIT_BG[1];
   for (let y = 0; y < SIZE; y++) {
     for (let x = 0; x < SIZE; x++) {
       const dx = (x / SIZE - 0.5) * 2;
-      const dy = (y / SIZE - 0.44) * 2;
+      const dy = (y / SIZE - 0.42) * 2;
       const d = Math.min(1, Math.hypot(dx, dy) / 1.18);
       const t = d * d;
       const off = (y * SIZE + x) * 4;
-      img[off] = Math.round(252 * (1 - t) + tierRgb[0] * t);
-      img[off + 1] = Math.round(252 * (1 - t) + tierRgb[1] * t);
-      img[off + 2] = Math.round(255 * (1 - t) + tierRgb[2] * t);
+      const goldBoost = cost === 7 ? Math.max(0, 1 - y / (SIZE * 0.55)) * 28 : 0;
+      img[off] = Math.min(255, Math.round(tierGrad.center[0] * (1 - t) + tierGrad.edge[0] * t + goldBoost));
+      img[off + 1] = Math.min(255, Math.round(tierGrad.center[1] * (1 - t) + tierGrad.edge[1] * t + goldBoost * 0.72));
+      img[off + 2] = Math.min(255, Math.round(tierGrad.center[2] * (1 - t) + tierGrad.edge[2] * t));
       img[off + 3] = 255;
     }
   }
@@ -1094,7 +1101,7 @@ async function renderBeastPortraitWebp(glbPath, outPath, cost, io, sharpMod) {
 }
 
 async function syncPortraits(cache) {
-  console.log('\n[5/5] Pre-baking 42 offline sunlit 3D beast portraits (128x128 WebP)...');
+  console.log(`\n[5/5] Pre-baking ${PLAYABLE_PORTRAITS.length} offline high-contrast 3D beast portraits (128x128 WebP)...`);
   const { NodeIO } = await import('./node_modules/@gltf-transform/core/dist/index.js');
   const { ALL_EXTENSIONS } = await import('./node_modules/@gltf-transform/extensions/dist/index.js');
   const { MeshoptDecoder } = await import('./node_modules/meshoptimizer/meshopt_decoder.mjs');
@@ -1107,7 +1114,7 @@ async function syncPortraits(cache) {
 
   const outDir = path.join(PUBLIC_ASSETS, 'ui/portraits');
   ensureDir(outDir);
-  const VERSION = 'v1-sunlit';
+  const VERSION = 'v2-contrast';
   let baked = 0;
   let skipped = 0;
   let minCov = 1;

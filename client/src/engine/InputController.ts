@@ -20,6 +20,7 @@ export interface InputCallbacks {
   sendEquipItem: (itemIndex: number, uid: string) => void;
   sendUseRemover: (uid: string) => void;
   sendToggleReady: () => void;
+  sendPingHex: (col: number, row: number) => void;
   onHoverUnitChange: (uid: string | null, sx: number, sy: number) => void;
   onHighlightHex: (pos: { x: number; z: number } | null, color?: number) => void;
   onShowValidDrops: (show: boolean) => void;
@@ -120,6 +121,7 @@ export class InputController {
       store.setSelectedUnitUid(null);
       store.setDraggingItemIndex(null);
       store.setDraggingRemover(false);
+      store.setPingMode(false);
       this.cb.onShowValidDrops(false);
       return;
     }
@@ -127,6 +129,16 @@ export class InputController {
 
     const pt = this.getGroundPoint(e.clientX, e.clientY);
     if (!pt) return;
+
+    // Co-op Tactical Hex Ping: Alt + Click OR Ping Mode [Q]
+    if (e.altKey || store.pingMode) {
+      const h = worldToHex(pt.x, pt.z);
+      if (h) {
+        this.cb.sendPingHex(h.col, h.row);
+        store.setPingMode(false);
+        return;
+      }
+    }
 
     const clickedUid = this.findMyUnitAt(pt.x, pt.z);
 
@@ -224,6 +236,7 @@ export class InputController {
       store.setSelectedUnitUid(null);
       store.setDraggingItemIndex(null);
       store.setDraggingRemover(false);
+      store.setPingMode(false);
       store.setCodexOpen(false);
       this.cb.onShowValidDrops(false);
       return;
@@ -252,7 +265,13 @@ export class InputController {
     }
 
     const st = store.roomState;
-    if (!st || st.phase === 'lobby' || st.phase === 'game_over') return;
+    if (!st || st.phase === 'lobby' || st.phase === 'game_over' || st.phase === 'victory_final') return;
+
+    if (key === 'q') {
+      store.setPingMode(!store.pingMode);
+      AudioManager.playSfx('ui_select');
+      return;
+    }
 
     if (key === ' ') {
       e.preventDefault();

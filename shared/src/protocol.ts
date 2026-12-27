@@ -4,7 +4,14 @@ import type { AugmentId } from './defs/augments.js';
 import type { ItemId } from './defs/items.js';
 
 export type GameMode = 'solo' | 'coop';
-export type GamePhase = 'lobby' | 'augment' | 'prep' | 'combat' | 'round_result' | 'game_over';
+export type GamePhase =
+  | 'lobby'
+  | 'augment'
+  | 'prep'
+  | 'combat'
+  | 'round_result'
+  | 'victory_final'
+  | 'game_over';
 export type Side = 0 | 1;
 
 export interface OwnedUnit {
@@ -12,8 +19,8 @@ export interface OwnedUnit {
   defId: string;
   star: 1 | 2 | 3;
   location: 'board' | 'bench';
-  col: number; // 0..7 (ally prep row 4..7)
-  row: number; // 4..7 on board
+  col: number; // 0..9 (ally prep row 5..9)
+  row: number; // 5..9 on board
   benchIndex: number; // 0..11 on bench
   items: ItemId[];
 }
@@ -22,8 +29,8 @@ export interface PreviewEnemyUnit {
   uid: string;
   defId: string;
   star: 1 | 2 | 3;
-  col: number; // 0..7
-  row: number; // 0..3
+  col: number; // 0..9
+  row: number; // 0..4
   isBoss: boolean;
   items: ItemId[];
 }
@@ -87,12 +94,18 @@ export interface PlayerPublicState {
   stats: PlayerMatchStats;
 }
 
+export type CombatEndReason = 'enemies_eliminated' | 'allies_eliminated' | 'timeout';
+
 export interface RoundResultSummary {
   level: number;
   winnerSide: 0 | 1 | 'draw'; // 0 = Ally win, 1 = Enemy win
+  endReason: CombatEndReason;
+  survivingAllies: number;
+  survivingEnemies: number;
   damageTaken: number;
   hpHealed: number;
   isBoss: boolean;
+  isFinalBoss?: boolean;
   rewardsNote?: string;
 }
 
@@ -102,6 +115,8 @@ export interface MatchSummary {
   bossesSlain: number;
   durationSec: number;
   arenaModifier: ArenaModifierId;
+  victoryFinal: boolean;
+  jointTraits: Array<{ id: OriginId | ElementId; count: number; tier: 0 | 1 | 2 | 3 }>;
   mvp: {
     side: Side;
     defId: string;
@@ -141,6 +156,9 @@ export interface RoomStateSnapshot {
   teamHp: number;
   teamMaxHp: number;
   isBossLevel: boolean;
+  isFinalBoss: boolean;
+  endlessUnlocked: boolean;
+  matchEpoch: number;
   bossTitle: string | null;
   bossesSlain: number;
   arenaModifier: ArenaModifierId;
@@ -227,7 +245,10 @@ export type CombatEvent =
   | { type: 'evolve'; side: Side; defId: string; name: string; star: 2 | 3; oldModel: string; newModel: string; x: number; z: number }
   | { type: 'unit_sold'; side: Side; x: number; z: number; gold: number }
   | { type: 'gold_gift'; fromSide: Side; toSide: Side; amount: number }
-  | { type: 'round_end'; winnerSide: 0 | 1 | 'draw'; damageTaken: number };
+  | { type: 'hex_ping'; side: Side; col: number; row: number; x: number; z: number; label: string; kind: 'assist' | 'target' | 'position' }
+  | { type: 'apex_arrival'; side: Side; defId: string; name: string; star: 1 | 2 | 3; x: number; z: number; isTwoSlot: boolean }
+  | { type: 'team_synergy_max'; traitId: OriginId | ElementId; label: string }
+  | { type: 'round_end'; winnerSide: 0 | 1 | 'draw'; damageTaken: number; endReason?: CombatEndReason };
 
 export interface CombatFrameSnapshot {
   t: number;
@@ -258,6 +279,9 @@ export type ClientMsg =
   | { type: 'reroll_augment' }
   | { type: 'send_gold'; amount: 10 | 25 }
   | { type: 'send_emote'; emoteId: string }
+  | { type: 'ping_hex'; col: number; row: number; kind?: 'assist' | 'target' | 'position' }
+  | { type: 'continue_endless' }
+  | { type: 'leave_match' }
   | { type: 'rematch' };
 
 // Server -> Client messages

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { ALL_TRAITS, BEAST_DEFS, ELEMENTAL_HEX_DEFS, ITEM_DEFS, combineSigils, isSigil } from '@ebt/shared';
-import { useGameStore } from './store/gameStore';
+import { resetGameStore, useGameStore } from './store/gameStore';
 import { EngineController } from './engine/EngineController';
 import { NetClient } from './net/NetClient';
 import { AudioManager } from './audio/AudioManager';
@@ -26,6 +26,7 @@ export function App() {
   const hoveredUnit = useGameStore((s) => s.hoveredUnit);
   const hoveredTooltip = useGameStore((s) => s.hoveredTooltip);
   const draggingItemIndex = useGameStore((s) => s.draggingItemIndex);
+  const combatOvertime = useGameStore((s) => s.combatOvertime);
 
   useEffect(() => {
     void AudioManager.init();
@@ -41,6 +42,7 @@ export function App() {
       sendEquipItem: (itemIndex, uid) => NetClient.send({ type: 'equip_item', itemIndex, uid }),
       sendUseRemover: (uid) => NetClient.send({ type: 'use_remover', uid }),
       sendToggleReady: () => NetClient.send({ type: 'toggle_ready' }),
+      sendPingHex: (col, row) => NetClient.send({ type: 'ping_hex', col, row }),
     });
     engineRef.current = engine;
     NetClient.bindEngine(engine);
@@ -54,8 +56,11 @@ export function App() {
 
     return () => {
       NetClient.bindEngine(null);
+      NetClient.disconnect();
+      AudioManager.stopAll();
       engine.dispose();
       engineRef.current = null;
+      resetGameStore(true);
     };
   }, []);
 
@@ -63,6 +68,7 @@ export function App() {
     <div className="ebt-root">
       <div ref={canvasWrapRef} className="ebt-canvas-wrap" />
       <div ref={overlayRef} className="ebt-overlay-3d" />
+      {combatOvertime && roomState?.phase === 'combat' && <div className="ebt-overtime-vignette" />}
 
       <div className="ebt-hud">
         <TopBar />

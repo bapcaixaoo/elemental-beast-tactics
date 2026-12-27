@@ -29,9 +29,10 @@ describe('Asset Integrity, 30 Kenney Emotes, Compression & Render Free Complianc
     }
   });
 
-  it('has all 42/42 pre-baked sunlit WebP portraits in client/public/assets/ui/portraits/', () => {
+  it('has all 45/45 pre-baked high-contrast WebP portraits in client/public/assets/ui/portraits/', () => {
     const dir = path.join(PUBLIC_ASSETS, 'ui/portraits');
     expect(fs.existsSync(dir)).toBe(true);
+    expect(BEAST_LIST.length).toBe(45);
     for (const b of BEAST_LIST) {
       const fp = path.join(dir, `${b.id}.webp`);
       expect(fs.existsSync(fp), `Missing portrait ${b.id}.webp`).toBe(true);

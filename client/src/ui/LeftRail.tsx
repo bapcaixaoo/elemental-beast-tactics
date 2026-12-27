@@ -1,5 +1,6 @@
 import {
   ALL_TRAITS,
+  BEAST_DEFS,
   ITEM_DEFS,
   combineSigils,
   countBoardTraits,
@@ -28,11 +29,13 @@ export function LeftRail() {
   const me = st.players[st.mySide];
   const combinedBoard =
     st.mode === 'coop' ? [...st.players[0].board, ...st.players[1].board] : me.board;
-  const traits = countBoardTraits(combinedBoard, me.emblemTrait);
+  const emblems =
+    st.mode === 'coop' ? [st.players[0].emblemTrait, st.players[1].emblemTrait] : [me.emblemTrait];
+  const traits = countBoardTraits(combinedBoard, emblems);
 
   return (
     <div className="ebt-left-rail">
-      {/* Icon-only Traits column */}
+      {/* Icon-only Joint Team Traits column */}
       <div className="panel ebt-icon-rail ebt-interactive">
         {traits.length === 0 && (
           <div style={{ textAlign: 'center', opacity: 0.5, padding: '6px 0' }}>
@@ -42,7 +45,34 @@ export function LeftRail() {
         {traits.map((t) => {
           const def = ALL_TRAITS[t.id];
           const nextIdx = t.tier === 0 ? 0 : t.tier === 1 ? 1 : 2;
-          const tip = `${def.name} (${t.count}/6)\n• (2) ${def.bonuses[0]}\n• (4) ${def.bonuses[1]}\n• (6) ${def.bonuses[2]}`;
+          let contribLine = '';
+          if (st.mode === 'coop') {
+            const p1Names = Array.from(
+              new Set(
+                st.players[0].board
+                  .filter((u) => {
+                    const bd = BEAST_DEFS[u.defId];
+                    return bd && (bd.origin === t.id || bd.element === t.id);
+                  })
+                  .map((u) => BEAST_DEFS[u.defId]?.name ?? u.defId)
+              )
+            );
+            const p2Names = Array.from(
+              new Set(
+                st.players[1].board
+                  .filter((u) => {
+                    const bd = BEAST_DEFS[u.defId];
+                    return bd && (bd.origin === t.id || bd.element === t.id);
+                  })
+                  .map((u) => BEAST_DEFS[u.defId]?.name ?? u.defId)
+              )
+            );
+            const parts: string[] = [];
+            if (p1Names.length > 0) parts.push(`P1: ${p1Names.join(', ')}`);
+            if (p2Names.length > 0) parts.push(`P2: ${p2Names.join(', ')}`);
+            if (parts.length > 0) contribLine = `\nĐóng góp chung (Buff cả 2):\n${parts.join('\n')}`;
+          }
+          const tip = `${def.name} — Chung Đội (${t.count}/6)\n• (2) ${def.bonuses[0]}\n• (4) ${def.bonuses[1]}\n• (6) ${def.bonuses[2]}${contribLine}`;
           return (
             <div
               key={t.id}

@@ -10,6 +10,7 @@ export function LobbyOverlay() {
   const connStatus = useGameStore((s) => s.connStatus);
   const wakeMessage = useGameStore((s) => s.wakeMessage);
   const highScore = useGameStore((s) => s.highScore);
+  const hallOfFame = useGameStore((s) => s.hallOfFame);
   const setCodexOpen = useGameStore((s) => s.setCodexOpen);
 
   const [name, setName] = useState(() => {
@@ -80,11 +81,16 @@ export function LobbyOverlay() {
               <span style={{ color: '#d97706' }}>NGUYÊN TỐ 3D</span>
             </h1>
             <div style={{ fontSize: 11.5, color: '#475569', marginTop: 3 }}>
-              Co-op Vô Hạn Level • Sàn Lục Giác 8 × 8 • 42 Linh Thú • Vua Cự Thú 2 Slot
+              Co-op 10 × 10 Hex • Max Lv.12 • 45 Linh Thú (3 Thần Thú 7G) • Boss Cuối Lv.25
             </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {hallOfFame.finalBossClears > 0 && (
+              <div className="ebt-highscore-chip" style={{ background: '#fae8ff', borderColor: '#c026d3', color: '#86198f' }}>
+                <EmoteIcon name="emote_stars" size={14} /> Clear Lv.25 ×{hallOfFame.finalBossClears}
+              </div>
+            )}
             {highScore > 0 && (
               <div className="ebt-highscore-chip">
                 <EmoteIcon name="emote_star" size={14} /> Kỷ Lục: Lv.{highScore}
@@ -108,8 +114,8 @@ export function LobbyOverlay() {
               className="ebt-input"
               style={{ width: '100%', fontSize: 14, fontWeight: 700, padding: '7px 10px' }}
             />
-            <div style={{ fontSize: 11.5, color: '#94a3b8', marginTop: 10 }}>
-              Chơi Solo Vô Hạn trên toàn bộ 32 ô lục giác nửa dưới.
+            <div style={{ fontSize: 11.5, color: '#475569', marginTop: 10 }}>
+              Chơi Solo trên toàn bộ 50 ô lục giác nửa dưới (Max Lv.12).
             </div>
             <button
               className="btn btn-gold"

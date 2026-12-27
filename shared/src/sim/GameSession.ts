@@ -7,6 +7,8 @@ import {
   BUY_XP_AMOUNT,
   BUY_XP_COST,
   COMBAT_MAX_SEC,
+  ELEMENTAL_HEX_DEFS,
+  FINAL_BOSS_LEVEL,
   LEVEL_XP_REQ,
   LOW_HP_WARNING,
   MAX_ITEMS_PER_UNIT,
@@ -18,6 +20,7 @@ import {
   SELL_VALUES,
   SHOP_ODDS,
   SHOP_SIZE,
+  SHOP_TIERS,
   START_GOLD,
   START_HP,
   START_LEVEL,
@@ -36,10 +39,12 @@ import {
 import { AUGMENTS_BY_TIER, type AugmentId } from '../defs/augments.js';
 import { BEASTS_BY_COST, BEAST_DEFS, BEAST_LIST, getBeastModel } from '../defs/beasts.js';
 import { COMBINED_ITEM_IDS, SIGIL_IDS, combineSigils, isSigil, type ItemId } from '../defs/items.js';
+import { ALL_TRAITS } from '../defs/traits.js';
 import {
   benchToWorld,
   hexToWorld,
   isAllyPrepHex,
+  isValidHex,
 } from '../hexMath.js';
 import type {
   CombatEvent,
@@ -107,21 +112,33 @@ function emptyStats(): PlayerMatchStats {
   };
 }
 
-const ELEMENTAL_HEX_POOL: Array<{ col: number; row: number; kind: ElementalHexKind }> = [
-  { col: 1, row: 5, kind: 'ember' },
-  { col: 6, row: 5, kind: 'bastion' },
-  { col: 3, row: 6, kind: 'mana_well' },
-  { col: 4, row: 4, kind: 'bastion' },
-  { col: 2, row: 4, kind: 'ember' },
-  { col: 5, row: 6, kind: 'mana_well' },
+const ELEMENTAL_HEX_P1_POOL: Array<{ col: number; row: number; kind: ElementalHexKind }> = [
+  { col: 2, row: 6, kind: 'ember' },
+  { col: 4, row: 5, kind: 'bastion' },
+  { col: 1, row: 8, kind: 'mana_well' },
+  { col: 3, row: 7, kind: 'fury_spire' },
+  { col: 2, row: 5, kind: 'bastion' },
+  { col: 0, row: 7, kind: 'ember' },
 ];
 
+const ELEMENTAL_HEX_P2_POOL: Array<{ col: number; row: number; kind: ElementalHexKind }> = [
+  { col: 7, row: 6, kind: 'ember' },
+  { col: 5, row: 5, kind: 'bastion' },
+  { col: 8, row: 8, kind: 'mana_well' },
+  { col: 6, row: 7, kind: 'fury_spire' },
+  { col: 7, row: 5, kind: 'bastion' },
+  { col: 9, row: 7, kind: 'mana_well' },
+];
+
+const ALL_ELEMENTAL_HEX_POOL = [...ELEMENTAL_HEX_P1_POOL, ...ELEMENTAL_HEX_P2_POOL];
+
 const TIER_FALLBACK_ORDER: Record<number, readonly number[]> = {
-  1: [1, 2, 3, 4, 5],
-  2: [2, 1, 3, 4, 5],
-  3: [3, 2, 1, 4, 5],
-  4: [4, 3, 2, 1, 5],
-  5: [5, 4, 3, 2, 1],
+  1: [1, 2, 3, 4, 5, 7],
+  2: [2, 1, 3, 4, 5, 7],
+  3: [3, 2, 1, 4, 5, 7],
+  4: [4, 3, 2, 1, 5, 7],
+  5: [5, 4, 3, 2, 1, 7],
+  7: [7, 5, 4, 3, 2, 1],
 };
 
 export class GameSession {
@@ -129,7 +146,9 @@ export class GameSession {
   public mode: GameMode;
   public rng: SeededRng;
   public phase: GamePhase = 'lobby';
-  public level = 0; // Endless level: 1, 2, 3, ...
+  public level = 0; // Endless level: 1..25 (Final Boss) -> 26+ (Endless)
+  public matchEpoch = 0;
+  public endlessUnlocked = false;
   public teamHp = START_HP;
   public teamMaxHp = START_HP;
   public bossesSlain = 0;
@@ -144,11 +163,16 @@ export class GameSession {
 
   public players: [InternalPlayer, InternalPlayer];
   public pool = new Map<string, number>();
+  public teamMaxedBeastIds = new Set<string>();
+  public roundHistory: RoundResultSummary[] = [];
+  public chatLog: string[] = [];
+  public hexPings: Array<{ side: Side; col: number; row: number; at: number }> = [];
   public combatSim: CombatSimulator | null = null;
 
   private uidSeq = 1;
   private pendingEvents: CombatEvent[] = [];
-  private maxedScratch = new Set<string>();
+  private announcedMaxTraits = new Set<TraitId>();
+  private announcedApexIds = new Set<string>();
 
   constructor(roomId: string, mode: GameMode = 'solo', seed: number = Date.now()) {
     this.roomId = roomId;
@@ -246,28 +270,76 @@ export class GameSession {
   }
 
   private addElementalHex(): void {
-    const unused = ELEMENTAL_HEX_POOL.filter(
+    const unused = ALL_ELEMENTAL_HEX_POOL.filter(
       (cand) => !this.elementalHexes.some((e) => e.col === cand.col && e.row === cand.row)
     );
     if (unused.length > 0) {
-      this.elementalHexes.push({ ...unused[0] });
+      this.elementalHexes.push({ ...this.rng.pick(unused) });
     }
   }
 
+  /** Complete cleanup of all match collections, combat sim, timers/epoch & player arrays */
+  public cleanupMatch(): void {
+    this.matchEpoch++;
+    if (this.combatSim) {
+      this.combatSim.dispose();
+      this.combatSim = null;
+    }
+    this.pool.clear();
+    this.teamMaxedBeastIds.clear();
+    this.pendingEvents.length = 0;
+    this.elementalHexes.length = 0;
+    this.roundHistory.length = 0;
+    this.chatLog.length = 0;
+    this.hexPings.length = 0;
+    this.announcedMaxTraits.clear();
+    this.announcedApexIds.clear();
+    this.nextEnemyWave = null;
+    this.lastRoundSummary = null;
+    this.matchSummary = null;
+    this.endlessUnlocked = false;
+    this.phaseEndsAt = 0;
+    this.phaseDurationSec = 0;
+
+    for (const side of [0, 1] as Side[]) {
+      const p = this.players[side];
+      p.units.length = 0;
+      p.items.length = 0;
+      p.augments.length = 0;
+      p.shop.length = 0;
+      p.augmentChoices = null;
+      p.emblemTrait = null;
+      p.lastEmote = null;
+      p.stats = emptyStats();
+    }
+  }
+
+  public destroy(): void {
+    this.cleanupMatch();
+    this.phase = 'lobby';
+  }
+
   public startMatch(overrideModifier?: ArenaModifierId): void {
+    this.cleanupMatch();
     this.initPool();
     this.startedAt = Date.now();
     this.level = 1;
     this.teamHp = START_HP;
     this.teamMaxHp = START_HP;
     this.bossesSlain = 0;
-    this.lastRoundSummary = null;
-    this.matchSummary = null;
-    this.combatSim = null;
     this.arenaModifier = overrideModifier ?? this.rng.pick(ALL_ARENA_MODIFIER_IDS);
 
-    // Base 3 Elemental Hexes on ally half (+2 with mod_elemental_nexus)
-    this.elementalHexes = ELEMENTAL_HEX_POOL.slice(0, 3).map((h) => ({ ...h }));
+    // Randomized balanced Elemental Hexes: 2 on P1 half + 2 on P2 half (+2 with mod_elemental_nexus)
+    const p1Cands = [...ELEMENTAL_HEX_P1_POOL];
+    const p2Cands = [...ELEMENTAL_HEX_P2_POOL];
+    this.rng.shuffle(p1Cands);
+    this.rng.shuffle(p2Cands);
+    this.elementalHexes = [
+      { ...p1Cands[0] },
+      { ...p1Cands[1] },
+      { ...p2Cands[0] },
+      { ...p2Cands[1] },
+    ];
     if (this.arenaModifier === 'mod_elemental_nexus') {
       this.addElementalHex();
       this.addElementalHex();
@@ -285,7 +357,7 @@ export class GameSession {
         if (this.arenaModifier === 'mod_royal_vault') p.gold += 5;
         if (this.arenaModifier === 'mod_evolution_pool') p.freeRolls += 1;
 
-        // Starter 1G beast placed in the player's own lower-half prep zone
+        // Starter 1G beast placed in the player's own lower-half 10x10 prep zone
         const starter = this.rng.pick(BEASTS_BY_COST[1]);
         this.takeFromPool(starter.id);
         p.units.push({
@@ -293,8 +365,8 @@ export class GameSession {
           defId: starter.id,
           star: 1,
           location: 'board',
-          col: side === 0 ? 2 : 5,
-          row: 5,
+          col: side === 0 ? 2 : 7,
+          row: 6,
           benchIndex: -1,
           items: [],
         });
@@ -309,6 +381,69 @@ export class GameSession {
 
   public rematch(): void {
     this.startMatch();
+  }
+
+  public continueEndless(): boolean {
+    if (this.phase !== 'victory_final') return false;
+    this.endlessUnlocked = true;
+    this.matchSummary = null;
+    this.level = FINAL_BOSS_LEVEL + 1;
+    this.generateCurrentWave();
+    this.enterPrepPhase();
+    return true;
+  }
+
+  public getCombinedTeamTraits() {
+    const sides = this.getActiveSides();
+    const units = sides.flatMap((s) => this.getBoardUnits(s));
+    const emblems = sides.map((s) => this.players[s].emblemTrait).filter((e): e is TraitId => e !== null);
+    return countBoardTraits(units, emblems);
+  }
+
+  private checkJointMaxTraitAnnouncement(): void {
+    const traits = this.getCombinedTeamTraits();
+    for (const t of traits) {
+      if (t.tier >= 3) {
+        for (const s of this.getActiveSides()) this.players[s].stats.hitTrait6 = true;
+        if (!this.announcedMaxTraits.has(t.id)) {
+          this.announcedMaxTraits.add(t.id);
+          this.pendingEvents.push({
+            type: 'team_synergy_max',
+            traitId: t.id,
+            label: ALL_TRAITS[t.id]?.name ?? t.id,
+          });
+        }
+      }
+    }
+  }
+
+  public pingHex(side: Side, col: number, row: number, kind?: 'assist' | 'target' | 'position'): boolean {
+    if (!isValidHex(col, row)) return false;
+    if (!this.players[side].active) return false;
+    const wp = hexToWorld(col, row);
+    const eHex = this.elementalHexes.find((h) => h.col === col && h.row === row);
+    const isEnemy = row <= 4;
+    const resolvedKind = kind ?? (isEnemy ? 'target' : eHex ? 'assist' : 'position');
+    const pName = this.players[side].name;
+    const label = eHex
+      ? `${pName}: Gợi ý đứng ${ELEMENTAL_HEX_DEFS[eHex.kind].name}!`
+      : isEnemy
+        ? `${pName}: Tập trung mục tiêu này!`
+        : `${pName}: Đánh dấu vị trí chiến thuật!`;
+
+    this.hexPings.push({ side, col, row, at: Date.now() });
+    if (this.hexPings.length > 8) this.hexPings.shift();
+    this.pendingEvents.push({
+      type: 'hex_ping',
+      side,
+      col,
+      row,
+      x: wp.x,
+      z: wp.z,
+      label,
+      kind: resolvedKind,
+    });
+    return true;
   }
 
   private generateCurrentWave(): void {
@@ -423,8 +558,8 @@ export class GameSession {
       defId,
       star: 1,
       location: 'bench',
-      col: side === 0 ? 0 : 4,
-      row: 5,
+      col: side === 0 ? 0 : 5,
+      row: 6,
       benchIndex: idx,
       items: [],
     };
@@ -437,7 +572,10 @@ export class GameSession {
     this.phase = 'prep';
     this.phaseDurationSec = PREP_DURATION_SEC;
     this.phaseEndsAt = Date.now() + PREP_DURATION_SEC * 1000;
-    this.combatSim = null;
+    if (this.combatSim) {
+      this.combatSim.dispose();
+      this.combatSim = null;
+    }
 
     if (!this.nextEnemyWave || this.nextEnemyWave.level !== this.level) {
       this.generateCurrentWave();
@@ -461,6 +599,7 @@ export class GameSession {
       const colossiCount = board.filter((u) => (BEAST_DEFS[u.defId]?.slotCost ?? 1) === 2).length;
       if (colossiCount >= 1) p.stats.used2Colossi = true;
     }
+    this.checkJointMaxTraitAnnouncement();
   }
 
   private takeFromPool(defId: string): boolean {
@@ -471,7 +610,24 @@ export class GameSession {
   }
 
   private returnToPool(defId: string, copies: number): void {
-    this.pool.set(defId, (this.pool.get(defId) ?? 0) + copies);
+    const def = BEAST_DEFS[defId];
+    const cap = def ? POOL_COUNTS[def.cost] ?? 12 : 12;
+    this.pool.set(defId, Math.min(cap, (this.pool.get(defId) ?? 0) + copies));
+  }
+
+  /** Joint team 3★ exclusion set: if EITHER P1 or P2 owns 3★ of species X (board or bench), exclude X for BOTH players! */
+  public refreshTeamMaxedBeasts(): Set<string> {
+    const maxed = this.teamMaxedBeastIds;
+    maxed.clear();
+    for (let s = 0; s < 2; s++) {
+      const pl = this.players[s];
+      if (!pl.active) continue;
+      for (let i = 0; i < pl.units.length; i++) {
+        const u = pl.units[i];
+        if (u.star >= 3) maxed.add(u.defId);
+      }
+    }
+    return maxed;
   }
 
   private refreshShopInternal(side: Side, free: boolean): boolean {
@@ -483,32 +639,29 @@ export class GameSession {
     }
 
     const odds = SHOP_ODDS[p.level] ?? SHOP_ODDS[MAX_LEVEL];
-    const maxed = this.maxedScratch;
-    maxed.clear();
-    for (let uIdx = 0; uIdx < p.units.length; uIdx++) {
-      const u = p.units[uIdx];
-      if (u.star >= 3) maxed.add(u.defId);
-    }
+    const maxed = this.refreshTeamMaxedBeasts();
     const hasMaxed = maxed.size > 0;
     const reuseShop = p.shop.length === SHOP_SIZE;
+    const numTiers = SHOP_TIERS.length;
 
     for (let i = 0; i < SHOP_SIZE; i++) {
       const roll = this.rng.next() * 100;
       let acc = 0;
-      let tier = 1;
-      for (let t = 0; t < 5; t++) {
+      let tier: number = SHOP_TIERS[0];
+      for (let t = 0; t < numTiers; t++) {
         acc += odds[t];
         if (roll < acc) {
-          tier = t + 1;
+          tier = SHOP_TIERS[t];
           break;
         }
       }
 
-      const tierOrder = TIER_FALLBACK_ORDER[tier];
+      const tierOrder = TIER_FALLBACK_ORDER[tier] ?? TIER_FALLBACK_ORDER[1];
       let chosen: string | null = null;
 
-      for (let oi = 0; oi < 5; oi++) {
+      for (let oi = 0; oi < tierOrder.length; oi++) {
         const list = BEASTS_BY_COST[tierOrder[oi]];
+        if (!list) continue;
         let totalW = 0;
         for (let bi = 0; bi < list.length; bi++) {
           const b = list[bi];
@@ -531,10 +684,11 @@ export class GameSession {
         }
       }
 
-      // Extreme edge case: player owns 3★ of 100% of all remaining pool beasts
+      // Extreme edge case: team owns 3★ of 100% of all remaining pool beasts
       if (!chosen) {
-        for (let oi = 0; oi < 5 && !chosen; oi++) {
+        for (let oi = 0; oi < tierOrder.length && !chosen; oi++) {
           const list = BEASTS_BY_COST[tierOrder[oi]];
+          if (!list) continue;
           for (let bi = 0; bi < list.length; bi++) {
             const b = list[bi];
             if ((this.pool.get(b.id) ?? 0) > 0) {
@@ -605,8 +759,13 @@ export class GameSession {
   private findFreeBoardHex(side: Side): { col: number; row: number } | null {
     const allBoard = [...this.getBoardUnits(0), ...this.getBoardUnits(1)];
     const used = new Set(allBoard.map((u) => `${u.col},${u.row}`));
-    const cols = this.mode === 'solo' ? [3, 4, 2, 5, 1, 6, 0, 7] : side === 0 ? [2, 3, 1, 0] : [5, 4, 6, 7];
-    const rows = [4, 5, 6, 7];
+    const cols =
+      this.mode === 'solo'
+        ? [4, 5, 3, 6, 2, 7, 1, 8, 0, 9]
+        : side === 0
+          ? [2, 3, 4, 1, 0]
+          : [7, 6, 5, 8, 9];
+    const rows = [5, 6, 7, 8, 9];
     for (const r of rows) {
       for (const c of cols) {
         if (!used.has(`${c},${r}`)) return { col: c, row: r };
@@ -649,12 +808,26 @@ export class GameSession {
       defId: def.id,
       star: 1,
       location: 'bench',
-      col: side === 0 ? 0 : 4,
-      row: 5,
+      col: side === 0 ? 0 : 5,
+      row: 6,
       benchIndex: freeBench === -1 ? 99 : freeBench,
       items: [],
     };
     p.units.push(unit);
+    if (def.cost === 7 && !this.announcedApexIds.has(`${side}:${def.id}:1`)) {
+      this.announcedApexIds.add(`${side}:${def.id}:1`);
+      const bp = benchToWorld(unit.benchIndex === 99 ? 0 : unit.benchIndex);
+      this.pendingEvents.push({
+        type: 'apex_arrival',
+        side,
+        defId: def.id,
+        name: def.name,
+        star: 1,
+        x: bp.x,
+        z: bp.z,
+        isTwoSlot: def.slotCost === 2,
+      });
+    }
     this.tryAutoMerge(side);
     return { ok: true };
   }
@@ -735,7 +908,24 @@ export class GameSession {
           }
 
           if (nextStar === 2) p.stats.evolutions2Star++;
-          if (nextStar === 3) p.stats.evolutions3Star++;
+          if (nextStar === 3) {
+            p.stats.evolutions3Star++;
+            this.teamMaxedBeastIds.add(defId);
+          }
+
+          const keepDef = BEAST_DEFS[defId];
+          if (keepDef?.cost === 7) {
+            this.pendingEvents.push({
+              type: 'apex_arrival',
+              side,
+              defId,
+              name: keepDef.name,
+              star: nextStar,
+              x: wp.x,
+              z: wp.z,
+              isTwoSlot: keepDef.slotCost === 2,
+            });
+          }
 
           mergedCount++;
           changed = true;
@@ -776,8 +966,8 @@ export class GameSession {
 
     // PREP phase: full board + bench movement respecting 1-unit-per-hex & slotCost
     if (toLocation === 'board') {
-      const targetCol = col ?? (side === 0 ? 2 : 5);
-      const targetRow = row ?? 5;
+      const targetCol = col ?? (side === 0 ? 2 : 7);
+      const targetRow = row ?? 6;
       if (!isAllyPrepHex(targetCol, targetRow, side, this.mode)) {
         return { ok: false, reason: 'Chỉ được đặt thú trong vùng lục giác của bạn!' };
       }
@@ -822,6 +1012,7 @@ export class GameSession {
       unit.col = targetCol;
       unit.row = targetRow;
       unit.benchIndex = -1;
+      this.checkJointMaxTraitAnnouncement();
       return { ok: true };
     } else {
       const targetIdx = Math.max(0, Math.min(BENCH_SIZE - 1, benchIndex ?? this.findFreeBenchSlot(side)));
@@ -973,8 +1164,7 @@ export class GameSession {
       fit.benchIndex = -1;
     }
     // Check trait 6 achievement across combined team
-    const allUnits = this.getActiveSides().flatMap((s) => this.getBoardUnits(s));
-    const traits = countBoardTraits(allUnits, p.emblemTrait);
+    const traits = this.getCombinedTeamTraits();
     if (traits.some((t) => t.tier >= 3)) p.stats.hitTrait6 = true;
   }
 
@@ -1122,14 +1312,20 @@ export class GameSession {
     this.lastRoundSummary = {
       level: this.level,
       winnerSide: res.winnerSide,
+      endReason: res.endReason,
+      survivingAllies: res.survivingAllies,
+      survivingEnemies: res.survivingEnemies,
       damageTaken,
       hpHealed,
       isBoss: bossLevel,
+      isFinalBoss: this.level === FINAL_BOSS_LEVEL,
       rewardsNote,
     };
+    this.roundHistory.push({ ...this.lastRoundSummary });
+    if (this.roundHistory.length > 50) this.roundHistory.shift();
 
     if (this.teamHp <= 0) {
-      this.finishMatch();
+      this.finishMatch(false);
       return;
     }
 
@@ -1172,6 +1368,14 @@ export class GameSession {
 
   public advanceAfterRoundResult(): void {
     if (this.phase !== 'round_result') return;
+    if (
+      this.level === FINAL_BOSS_LEVEL &&
+      this.lastRoundSummary?.winnerSide === 0 &&
+      !this.endlessUnlocked
+    ) {
+      this.finishMatch(true);
+      return;
+    }
     this.level++;
     this.generateCurrentWave();
     if (this.isAugmentLevel(this.level)) {
@@ -1181,15 +1385,21 @@ export class GameSession {
     }
   }
 
-  private finishMatch(): void {
-    this.phase = 'game_over';
+  private finishMatch(victoryFinal = false): void {
+    this.phase = victoryFinal ? 'victory_final' : 'game_over';
+    if (this.combatSim) {
+      this.combatSim.dispose();
+      this.combatSim = null;
+    }
     let mvp: MatchSummary['mvp'] = null;
+    const jointTraits = this.getCombinedTeamTraits();
 
     for (const s of this.getActiveSides()) {
       const p = this.players[s];
       const achs: string[] = [];
       if (p.stats.evolutions3Star > 0) achs.push('ach_first_3star');
       if (p.stats.used2Colossi) achs.push('ach_colossus_king');
+      if (victoryFinal || this.level > FINAL_BOSS_LEVEL) achs.push('ach_final_boss_25');
       if (this.level >= 20) achs.push('ach_endless_20');
       if (p.stats.survivedLowHpLevels >= 3) achs.push('ach_comeback');
       if (p.stats.maxStreak >= 6) achs.push('ach_win_streak');
@@ -1210,7 +1420,7 @@ export class GameSession {
       name: p.name,
       avatarId: p.avatarId,
       totalDamage: p.stats.totalDamageDealt,
-      finalTraits: countBoardTraits(this.getBoardUnits(p.side), p.emblemTrait),
+      finalTraits: this.mode === 'coop' ? jointTraits : countBoardTraits(this.getBoardUnits(p.side), p.emblemTrait),
       finalBoard: this.getBoardUnits(p.side),
       augments: [...p.augments],
       stats: { ...p.stats },
@@ -1222,6 +1432,8 @@ export class GameSession {
       bossesSlain: this.bossesSlain,
       durationSec: Math.round((Date.now() - this.startedAt) / 1000),
       arenaModifier: this.arenaModifier,
+      victoryFinal,
+      jointTraits,
       mvp,
       players: [toSum(this.players[0]), toSum(this.players[1])],
     };
@@ -1285,6 +1497,9 @@ export class GameSession {
       teamHp: this.teamHp,
       teamMaxHp: this.teamMaxHp,
       isBossLevel: Boolean(this.nextEnemyWave?.isBoss),
+      isFinalBoss: Boolean(this.nextEnemyWave?.isFinalBoss),
+      endlessUnlocked: this.endlessUnlocked,
+      matchEpoch: this.matchEpoch,
       bossTitle: this.nextEnemyWave?.isBoss ? this.nextEnemyWave.title : null,
       bossesSlain: this.bossesSlain,
       arenaModifier: this.arenaModifier,

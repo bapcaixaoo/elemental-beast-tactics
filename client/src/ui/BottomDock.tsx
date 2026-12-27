@@ -8,6 +8,7 @@ import {
   ROLL_COST,
   SELL_VALUES,
   SHOP_ODDS,
+  SHOP_TIERS,
   TIER_COLORS,
   countBoardTraits,
   type OwnedUnit,
@@ -35,6 +36,7 @@ export function selectShopBarSlice(s: ReturnType<typeof useGameStore.getState>) 
     myBench: me?.bench ?? EMPTY_UNITS,
     partnerBoard: partner?.board ?? EMPTY_UNITS,
     emblemTrait: me?.emblemTrait ?? null,
+    partnerEmblemTrait: partner?.emblemTrait ?? null,
   };
 }
 
@@ -74,6 +76,7 @@ const EconPanel = memo(function EconPanel() {
   const setSelectedUnitUid = useGameStore((s) => s.setSelectedUnitUid);
 
   const canUseShop = phase === 'prep' || phase === 'combat';
+  const isMaxLevel = level >= MAX_LEVEL;
   const odds = SHOP_ODDS[level] ?? SHOP_ODDS[MAX_LEVEL];
 
   return (
@@ -83,27 +86,36 @@ const EconPanel = memo(function EconPanel() {
           <EmoteIcon name="emote_cash" size={15} />
           {myGold}G <span className="interest">(+{myInterest})</span>
         </span>
-        <span className="lv">
-          Lv.{level} <span className="xp">{xp}/{xpReq || 'MAX'}</span>
-        </span>
+        {isMaxLevel ? (
+          <span className="ebt-maxlv-badge">MAX LV.{MAX_LEVEL}</span>
+        ) : (
+          <span className="lv">
+            Lv.{level} <span className="xp">{xp}/{xpReq}</span>
+          </span>
+        )}
       </div>
 
       <div className="ebt-odds-row">
-        {odds.map((pct, i) => (
-          <span key={i} style={{ color: TIER_COLORS[i + 1] }}>{pct}%</span>
-        ))}
+        {odds.map((pct, i) => {
+          const tier = SHOP_TIERS[i];
+          return (
+            <span key={tier} title={`Tỷ lệ ra tướng ${tier}G`} style={{ color: TIER_COLORS[tier] }}>
+              {pct}%
+            </span>
+          );
+        })}
       </div>
 
       <div className="ebt-econ-btns">
         <button
           className="btn btn-primary"
-          disabled={!canUseShop || level >= MAX_LEVEL || myGold < BUY_XP_COST}
+          disabled={!canUseShop || isMaxLevel || myGold < BUY_XP_COST}
           onClick={() => {
             NetClient.send({ type: 'buy_xp' });
             AudioManager.playSfx('sfx_tech');
           }}
         >
-          EXP [G] {BUY_XP_COST}G
+          {isMaxLevel ? `MAX LV.${MAX_LEVEL}` : `EXP [G] ${BUY_XP_COST}G`}
         </button>
         <button
           className="btn btn-gold"
@@ -149,15 +161,16 @@ const EconPanel = memo(function EconPanel() {
  * Derived arrays are memoized outside the selector so pressing Roll [D] causes zero stalls or update loops!
  */
 const ShopCardsBar = memo(function ShopCardsBar() {
-  const { myShop, myGold, phase, mode, myBoard, myBench, partnerBoard, emblemTrait } =
+  const { myShop, myGold, phase, mode, myBoard, myBench, partnerBoard, emblemTrait, partnerEmblemTrait } =
     useGameStore(useShallow(selectShopBarSlice));
   const setHoveredTooltip = useGameStore((s) => s.setHoveredTooltip);
 
   const allOwned = useMemo(() => [...myBoard, ...myBench], [myBoard, myBench]);
   const traitSet = useMemo(() => {
     const combined = mode === 'coop' ? [...myBoard, ...partnerBoard] : myBoard;
-    return new Set(countBoardTraits(combined, emblemTrait).map((t) => t.id));
-  }, [myBoard, partnerBoard, mode, emblemTrait]);
+    const emblems = mode === 'coop' ? [emblemTrait, partnerEmblemTrait] : [emblemTrait];
+    return new Set(countBoardTraits(combined, emblems).map((t) => t.id));
+  }, [myBoard, partnerBoard, mode, emblemTrait, partnerEmblemTrait]);
 
   const canUseShop = phase === 'prep' || phase === 'combat';
 
@@ -184,12 +197,13 @@ const ShopCardsBar = memo(function ShopCardsBar() {
           `ATK: ${def.ad[0]} / ${def.ad[1]} / ${def.ad[2]}\n` +
           `${def.skillName}: ${def.skillDesc}`;
 
+        const isSeven = def.cost === 7;
         return (
           <button
             key={`${def.id}_${idx}`}
             disabled={slot.bought || !canUseShop}
-            className={`ebt-shop-card ${slot.bought ? 'bought' : ''} ${will2Star && !slot.bought ? 'merge-pulse' : ''}`}
-            style={{ borderColor: will3Star ? '#eab308' : will2Star ? '#0284c7' : tierCol }}
+            className={`ebt-shop-card ${isSeven ? 'tier-7' : ''} ${slot.bought ? 'bought' : ''} ${will2Star && !slot.bought ? 'merge-pulse' : ''}`}
+            style={{ borderColor: will3Star ? '#eab308' : will2Star ? '#0284c7' : isSeven ? undefined : tierCol }}
             onClick={() => {
               if (cantAfford) {
                 AudioManager.playSfx('sfx_error');
@@ -203,8 +217,9 @@ const ShopCardsBar = memo(function ShopCardsBar() {
             }
             onMouseLeave={() => setHoveredTooltip(null)}
           >
-            {!slot.bought && (will3Star || will2Star || hasOne || addsTrait) && (
+            {!slot.bought && (will3Star || will2Star || hasOne || addsTrait || isSeven) && (
               <div className="ebt-badge-row">
+                {isSeven && <span className="ebt-badge tier7">7G</span>}
                 {will3Star && <span className="ebt-badge gold">3★!</span>}
                 {!will3Star && will2Star && <span className="ebt-badge cyan">2★!</span>}
                 {!will2Star && hasOne && <span className="ebt-badge slate">+1</span>}
