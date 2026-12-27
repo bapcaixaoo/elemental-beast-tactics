@@ -28,6 +28,7 @@ class PortraitCacheClass {
   private loadingModels = new Set<string>();
   private listeners = new Set<() => void>();
   private prevTarget: THREE.WebGLRenderTarget | null = null;
+  private prevClearColor = new THREE.Color();
 
   constructor() {
     this.camera.position.set(0.46, 0.62, 1.92);
@@ -64,7 +65,9 @@ class PortraitCacheClass {
 
   public subscribe(fn: () => void): () => void {
     this.listeners.add(fn);
-    return () => this.listeners.delete(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
   }
 
   private notify(): void {
@@ -133,6 +136,7 @@ class PortraitCacheClass {
     this.scene.add(model.root);
 
     this.prevTarget = this.renderer.getRenderTarget();
+    this.renderer.getClearColor(this.prevClearColor);
     const prevClearAlpha = this.renderer.getClearAlpha();
     this.renderer.setRenderTarget(this.renderTarget);
     this.renderer.setClearColor(0x000000, 0);
@@ -140,7 +144,7 @@ class PortraitCacheClass {
     this.renderer.render(this.scene, this.camera);
     this.renderer.readRenderTargetPixels(this.renderTarget, 0, 0, PORTRAIT_SIZE, PORTRAIT_SIZE, this.pixelBuf);
     this.renderer.setRenderTarget(this.prevTarget);
-    this.renderer.setClearAlpha(prevClearAlpha);
+    this.renderer.setClearColor(this.prevClearColor, prevClearAlpha);
 
     this.scene.remove(model.root);
     AssetManager.releaseBeast(model);
@@ -179,6 +183,8 @@ class PortraitCacheClass {
   public dispose(): void {
     for (const m of this.readyModels.values()) AssetManager.releaseBeast(m);
     this.readyModels.clear();
+    this.prefetchedSet.clear();
+    this.loadingModels.clear();
     this.queue.length = 0;
     this.queuedSet.clear();
     this.renderTarget?.dispose();

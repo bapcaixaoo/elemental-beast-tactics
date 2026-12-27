@@ -41,6 +41,8 @@ import {
 } from '@ebt/shared';
 import { RoomManager } from '../server/src/RoomManager.js';
 import { createHealthPayload } from '../server/src/index.js';
+import { ArenaScene } from '../client/src/engine/ArenaScene.js';
+import { Vfx3DEngine } from '../client/src/engine/Vfx3DEngine.js';
 
 describe('8x8 Pointy-Top Hex Grid Math (hexMath.ts)', () => {
   it('round-trips worldToHex(hexToWorld(col, row)) accurately on ALL 64 cells', () => {
@@ -363,5 +365,23 @@ describe('2-Slot Giants, 3★ Power Spike, Gentle HP Loss, Elemental Hexes & No 
 
     rm.disposeAll();
     expect(rm.rooms.size).toBe(0);
+  });
+
+  it('constructs ArenaScene and Vfx3DEngine cleanly without runtime constructor-order crashes', () => {
+    const arena = new ArenaScene();
+    arena.refreshHexColors('coop', 'prep', [
+      { col: 1, row: 5, kind: 'ember' },
+      { col: 6, row: 5, kind: 'bastion' },
+      { col: 3, row: 6, kind: 'mana_well' },
+    ]);
+    arena.setRangeHexes({ col: 3, row: 5 }, 2);
+    arena.setValidDropHexes(true, 0, 'coop');
+    arena.setSynergyLines({ x: 0, z: 0 }, [{ x: 1.5, z: 2, color: '#22d3ee' }]);
+    arena.update(0.016, 1000);
+
+    const vfx = new Vfx3DEngine();
+    vfx.update(0.016);
+    expect(arena.group.children.length).toBeGreaterThan(0);
+    expect(vfx.group.children.length).toBeGreaterThan(0);
   });
 });

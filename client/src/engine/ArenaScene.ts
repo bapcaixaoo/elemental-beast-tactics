@@ -48,6 +48,7 @@ export class ArenaScene {
 
   private dummy = new THREE.Object3D();
   private tmpColor = new THREE.Color();
+  private darkSlate = new THREE.Color('#0f172a');
   private targetTopColor = new THREE.Color('#0f1d3a');
   private targetHorizonColor = new THREE.Color('#38bdf8');
   private curTopColor = new THREE.Color('#0f172a');
@@ -159,7 +160,6 @@ export class ArenaScene {
     }
     this.hexTiles.instanceMatrix.needsUpdate = true;
     this.group.add(this.hexTiles);
-    this.refreshHexColors('solo', 'lobby', []);
 
     // 5. Single InstancedMesh for 12-Slot Bench row beneath row 7
     const benchGeo = new THREE.BoxGeometry(BENCH_STEP - 0.1, 0.14, 1.16);
@@ -266,6 +266,7 @@ export class ArenaScene {
       this.synergyLines.push(line);
     }
 
+    this.refreshHexColors('solo', 'lobby', []);
     void this.loadKenneyProps();
   }
 
@@ -320,7 +321,7 @@ export class ArenaScene {
     this.lastMode = mode;
     this.lastPhase = phase;
     this.elementalHexes = elementalHexes;
-    this.p2Pedestal.visible = mode === 'coop';
+    if (this.p2Pedestal) this.p2Pedestal.visible = mode === 'coop';
     this.targetDividerOpacity = mode === 'coop' && phase === 'prep' ? 0.62 : 0;
 
     let idx = 0;
@@ -329,7 +330,7 @@ export class ArenaScene {
         const checker = (col + row) % 2 === 0;
         const eHex = elementalHexes.find((h) => h.col === col && h.row === row);
         if (eHex) {
-          this.tmpColor.set(ELEMENTAL_HEX_DEFS[eHex.kind].color).lerp(new THREE.Color('#0f172a'), 0.35);
+          this.tmpColor.set(ELEMENTAL_HEX_DEFS[eHex.kind].color).lerp(this.darkSlate, 0.35);
         } else if (row <= 3) {
           // Upper enemy half
           this.tmpColor.set(checker ? '#331c24' : '#26141b');
