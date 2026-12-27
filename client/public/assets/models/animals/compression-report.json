@@ -1,0 +1,642 @@
+{
+  "generatedAt": "2026-12-27T10:05:22.352Z",
+  "fileCount": 105,
+  "totalBeforeMB": 212.36,
+  "totalAfterMB": 21.93,
+  "reductionPct": 89.7,
+  "under300KBCount": 105,
+  "avgAfterKB": 213.9,
+  "maxAfterKB": 299.6,
+  "files": [
+    {
+      "file": "dinosaur/troodon.glb",
+      "beforeKB": 2691.1,
+      "afterKB": 204.2,
+      "round": "r1"
+    },
+    {
+      "file": "dinosaur/velociraptor.glb",
+      "beforeKB": 2625.9,
+      "afterKB": 204.3,
+      "round": "r1"
+    },
+    {
+      "file": "dinosaur/feathered-velociraptor.glb",
+      "beforeKB": 2151,
+      "afterKB": 206.4,
+      "round": "r1"
+    },
+    {
+      "file": "dinosaur/dilophosaurus.glb",
+      "beforeKB": 2237,
+      "afterKB": 191.1,
+      "round": "r1"
+    },
+    {
+      "file": "dinosaur/deinocheirus.glb",
+      "beforeKB": 2788.4,
+      "afterKB": 216.4,
+      "round": "r1"
+    },
+    {
+      "file": "dinosaur/einiosaurus.glb",
+      "beforeKB": 2693.6,
+      "afterKB": 199.1,
+      "round": "r1"
+    },
+    {
+      "file": "dinosaur/stegosaurus.glb",
+      "beforeKB": 2595,
+      "afterKB": 208.3,
+      "round": "r1"
+    },
+    {
+      "file": "dinosaur/triceratops.glb",
+      "beforeKB": 3322.6,
+      "afterKB": 218,
+      "round": "r1"
+    },
+    {
+      "file": "dinosaur/rhamphorhynchus.glb",
+      "beforeKB": 1480.7,
+      "afterKB": 168,
+      "round": "r1"
+    },
+    {
+      "file": "dinosaur/tapejara.glb",
+      "beforeKB": 1893.3,
+      "afterKB": 203,
+      "round": "r1"
+    },
+    {
+      "file": "dinosaur/pteranodon.glb",
+      "beforeKB": 1339.3,
+      "afterKB": 172.6,
+      "round": "r1"
+    },
+    {
+      "file": "dinosaur/spinosaurus.glb",
+      "beforeKB": 2067.6,
+      "afterKB": 198.2,
+      "round": "r1"
+    },
+    {
+      "file": "dinosaur/tyrannosaurus-rex.glb",
+      "beforeKB": 2843.5,
+      "afterKB": 210.5,
+      "round": "r1"
+    },
+    {
+      "file": "fish/stonefish.glb",
+      "beforeKB": 2524.2,
+      "afterKB": 194.8,
+      "round": "r1"
+    },
+    {
+      "file": "fish/mint-animated-porcupinefish.glb",
+      "beforeKB": 2769.6,
+      "afterKB": 208.6,
+      "round": "r2"
+    },
+    {
+      "file": "fish/mint-animated-anglerfish.glb",
+      "beforeKB": 1797.5,
+      "afterKB": 274.9,
+      "round": "r1"
+    },
+    {
+      "file": "turtle/mint-animated-low-poly-sea-turtle.glb",
+      "beforeKB": 1611.4,
+      "afterKB": 235.8,
+      "round": "r1"
+    },
+    {
+      "file": "turtle/mint-animated-leatherback-sea-turtle.glb",
+      "beforeKB": 2742.4,
+      "afterKB": 244.3,
+      "round": "r1"
+    },
+    {
+      "file": "fish/piranha-fish.glb",
+      "beforeKB": 1564.9,
+      "afterKB": 178.2,
+      "round": "r1"
+    },
+    {
+      "file": "fish/mint-animated-swordfish.glb",
+      "beforeKB": 1811.6,
+      "afterKB": 244.7,
+      "round": "r1"
+    },
+    {
+      "file": "shark/mint-animated-hammerhead-shark.glb",
+      "beforeKB": 1721.4,
+      "afterKB": 212.7,
+      "round": "r1"
+    },
+    {
+      "file": "reptile/mint-animated-plesiosaurus.glb",
+      "beforeKB": 1459.2,
+      "afterKB": 226.1,
+      "round": "r1"
+    },
+    {
+      "file": "reptile/mint-animated-elasmosaurus.glb",
+      "beforeKB": 1982.9,
+      "afterKB": 220.2,
+      "round": "r1"
+    },
+    {
+      "file": "dinosaur/kronosaurus.glb",
+      "beforeKB": 1607.4,
+      "afterKB": 183.2,
+      "round": "r1"
+    },
+    {
+      "file": "dolphin/mint-animated-orca.glb",
+      "beforeKB": 1509,
+      "afterKB": 218.4,
+      "round": "r1"
+    },
+    {
+      "file": "shark/mint-animated-megalodon-shark.glb",
+      "beforeKB": 1605.4,
+      "afterKB": 223.2,
+      "round": "r1"
+    },
+    {
+      "file": "jungle/tasmanian-devil.glb",
+      "beforeKB": 1308.7,
+      "afterKB": 167,
+      "round": "r1"
+    },
+    {
+      "file": "jungle/wild-boar.glb",
+      "beforeKB": 2341,
+      "afterKB": 165.5,
+      "round": "r1"
+    },
+    {
+      "file": "jungle/bull.glb",
+      "beforeKB": 1188.2,
+      "afterKB": 167,
+      "round": "r1"
+    },
+    {
+      "file": "wolf/mint-moving-red-fox.glb",
+      "beforeKB": 2098.6,
+      "afterKB": 226.3,
+      "round": "r2"
+    },
+    {
+      "file": "wolf/black-wolf.glb",
+      "beforeKB": 1303.6,
+      "afterKB": 183.5,
+      "round": "r1"
+    },
+    {
+      "file": "jungle/dire-wolf.glb",
+      "beforeKB": 2305.2,
+      "afterKB": 175.1,
+      "round": "r1"
+    },
+    {
+      "file": "bear/black-bear.glb",
+      "beforeKB": 1245.2,
+      "afterKB": 163.5,
+      "round": "r1"
+    },
+    {
+      "file": "bear/grizzly-bear.glb",
+      "beforeKB": 2495.7,
+      "afterKB": 174.7,
+      "round": "r1"
+    },
+    {
+      "file": "bear/mint-animated-kodiak-bear.glb",
+      "beforeKB": 2411,
+      "afterKB": 230.3,
+      "round": "r2"
+    },
+    {
+      "file": "jungle/african-lioness.glb",
+      "beforeKB": 2335.5,
+      "afterKB": 172.5,
+      "round": "r1"
+    },
+    {
+      "file": "jungle/jaguar.glb",
+      "beforeKB": 3055.5,
+      "afterKB": 190.6,
+      "round": "r1"
+    },
+    {
+      "file": "jungle/tiger.glb",
+      "beforeKB": 2132.2,
+      "afterKB": 189.8,
+      "round": "r1"
+    },
+    {
+      "file": "jungle/gigantopithecus.glb",
+      "beforeKB": 2004.4,
+      "afterKB": 188.9,
+      "round": "r1"
+    },
+    {
+      "file": "jungle/saber-toothed-cat.glb",
+      "beforeKB": 2426.2,
+      "afterKB": 176.9,
+      "round": "r1"
+    },
+    {
+      "file": "butterfly/mint-animated-swallowtail-butterfly.glb",
+      "beforeKB": 2686.2,
+      "afterKB": 205.9,
+      "round": "r2"
+    },
+    {
+      "file": "butterfly/mint-animated-monarch-butterfly.glb",
+      "beforeKB": 1875.2,
+      "afterKB": 237.6,
+      "round": "r1"
+    },
+    {
+      "file": "butterfly/mint-animated-blue-dragonfly.glb",
+      "beforeKB": 2598.2,
+      "afterKB": 263.4,
+      "round": "r1"
+    },
+    {
+      "file": "butterfly/mint-animated-meganeura.glb",
+      "beforeKB": 2399.3,
+      "afterKB": 267,
+      "round": "r1"
+    },
+    {
+      "file": "butterfly/mint-animated-blue-morpho-butterfly.glb",
+      "beforeKB": 2409.6,
+      "afterKB": 242.6,
+      "round": "r1"
+    },
+    {
+      "file": "butterfly/mint-animated-luna-moth.glb",
+      "beforeKB": 1736,
+      "afterKB": 238.3,
+      "round": "r1"
+    },
+    {
+      "file": "butterfly/mint-animated-atlas-moth.glb",
+      "beforeKB": 1873.3,
+      "afterKB": 233.9,
+      "round": "r1"
+    },
+    {
+      "file": "penguin/mint-animated-adelie-penguin.glb",
+      "beforeKB": 1596.7,
+      "afterKB": 262.8,
+      "round": "r1"
+    },
+    {
+      "file": "penguin/mint-animated-king-penguin.glb",
+      "beforeKB": 1665.6,
+      "afterKB": 259.1,
+      "round": "r1"
+    },
+    {
+      "file": "chicken/mint-animated-rooster.glb",
+      "beforeKB": 2341.4,
+      "afterKB": 248.7,
+      "round": "r2"
+    },
+    {
+      "file": "bird-on-foot/mint-animated-ostrich.glb",
+      "beforeKB": 2310,
+      "afterKB": 236.7,
+      "round": "r2"
+    },
+    {
+      "file": "bird/mint-animated-flying-bald-eagle.glb",
+      "beforeKB": 2009.1,
+      "afterKB": 259.1,
+      "round": "r1"
+    },
+    {
+      "file": "chicken/mint-animated-wild-turkey.glb",
+      "beforeKB": 2629.8,
+      "afterKB": 257.7,
+      "round": "r2"
+    },
+    {
+      "file": "bird/flying-red-tailed-hawk.glb",
+      "beforeKB": 2015.9,
+      "afterKB": 200.1,
+      "round": "r1"
+    },
+    {
+      "file": "bird/mint-animated-bat.glb",
+      "beforeKB": 1828.7,
+      "afterKB": 238.2,
+      "round": "r1"
+    },
+    {
+      "file": "bird-on-foot/mint-animated-common-raven.glb",
+      "beforeKB": 2202.2,
+      "afterKB": 225,
+      "round": "r2"
+    },
+    {
+      "file": "bird/andean-condor.glb",
+      "beforeKB": 1510.4,
+      "afterKB": 203.7,
+      "round": "r1"
+    },
+    {
+      "file": "bird/mint-animated-stylized-fantasy-phoenix.glb",
+      "beforeKB": 1991.1,
+      "afterKB": 219,
+      "round": "r2"
+    },
+    {
+      "file": "racoon/mint-animated-striped-skunk.glb",
+      "beforeKB": 2641.5,
+      "afterKB": 238.8,
+      "round": "r2"
+    },
+    {
+      "file": "racoon/mint-animated-raccoon.glb",
+      "beforeKB": 2462,
+      "afterKB": 228.3,
+      "round": "r2"
+    },
+    {
+      "file": "racoon/mint-animated-glyptodon.glb",
+      "beforeKB": 2634.7,
+      "afterKB": 256.1,
+      "round": "r2"
+    },
+    {
+      "file": "pig/mint-animated-warthog.glb",
+      "beforeKB": 2928.9,
+      "afterKB": 267.3,
+      "round": "r2"
+    },
+    {
+      "file": "cattle/mint-animated-asian-water-buffalo.glb",
+      "beforeKB": 1925.9,
+      "afterKB": 231.3,
+      "round": "r2"
+    },
+    {
+      "file": "elephant/mint-animated-black-rhinoceros.glb",
+      "beforeKB": 2074.8,
+      "afterKB": 245.9,
+      "round": "r2"
+    },
+    {
+      "file": "goat/mint-animated-merino-sheep.glb",
+      "beforeKB": 2697.2,
+      "afterKB": 252.7,
+      "round": "r2"
+    },
+    {
+      "file": "goat/mint-animated-angora-goat.glb",
+      "beforeKB": 3041.9,
+      "afterKB": 282.5,
+      "round": "r2"
+    },
+    {
+      "file": "goat/mint-animated-markhor.glb",
+      "beforeKB": 3283.6,
+      "afterKB": 271.6,
+      "round": "r2"
+    },
+    {
+      "file": "deer/mint-animated-scimitar-oryx.glb",
+      "beforeKB": 2261.7,
+      "afterKB": 235.9,
+      "round": "r2"
+    },
+    {
+      "file": "deer/mint-animated-reindeer.glb",
+      "beforeKB": 2777.9,
+      "afterKB": 247.2,
+      "round": "r2"
+    },
+    {
+      "file": "deer/mint-animated-irish-elk-megaloceros.glb",
+      "beforeKB": 2242.8,
+      "afterKB": 243.2,
+      "round": "r2"
+    },
+    {
+      "file": "elephant/mint-animated-hippopotamus.glb",
+      "beforeKB": 2141.8,
+      "afterKB": 228.8,
+      "round": "r2"
+    },
+    {
+      "file": "elephant/mint-animated-woolly-mammoth.glb",
+      "beforeKB": 3004,
+      "afterKB": 249.6,
+      "round": "r3"
+    },
+    {
+      "file": "cartoon/cartoon-baby-chick.glb",
+      "beforeKB": 1127.6,
+      "afterKB": 141.8,
+      "round": "r1"
+    },
+    {
+      "file": "cartoon/cartoon-bird.glb",
+      "beforeKB": 1250.1,
+      "afterKB": 166.2,
+      "round": "r1"
+    },
+    {
+      "file": "cartoon/cartoon-goldfish.glb",
+      "beforeKB": 1282.4,
+      "afterKB": 177.2,
+      "round": "r1"
+    },
+    {
+      "file": "cartoon/cartoon-angelfish.glb",
+      "beforeKB": 1322.4,
+      "afterKB": 169,
+      "round": "r1"
+    },
+    {
+      "file": "cartoon/cartoon-orca.glb",
+      "beforeKB": 1126.2,
+      "afterKB": 149,
+      "round": "r1"
+    },
+    {
+      "file": "cartoon/cartoon-velociraptor.glb",
+      "beforeKB": 1298.4,
+      "afterKB": 172.4,
+      "round": "r1"
+    },
+    {
+      "file": "cartoon/cartoon-allosaurus.glb",
+      "beforeKB": 1240.8,
+      "afterKB": 167.6,
+      "round": "r1"
+    },
+    {
+      "file": "cartoon/cartoon-zebra.glb",
+      "beforeKB": 1573.1,
+      "afterKB": 187.8,
+      "round": "r1"
+    },
+    {
+      "file": "cartoon/cartoon-pachycephalosaurus.glb",
+      "beforeKB": 1257.5,
+      "afterKB": 169.1,
+      "round": "r1"
+    },
+    {
+      "file": "cartoon/cartoon-elephant.glb",
+      "beforeKB": 1471.7,
+      "afterKB": 159.8,
+      "round": "r1"
+    },
+    {
+      "file": "cartoon/cartoon-t-rex.glb",
+      "beforeKB": 1228.2,
+      "afterKB": 166.1,
+      "round": "r1"
+    },
+    {
+      "file": "wolf/wolf.glb",
+      "beforeKB": 3023,
+      "afterKB": 215.3,
+      "round": "r1"
+    },
+    {
+      "file": "shark/mint-animated-spotted-eagle-ray.glb",
+      "beforeKB": 1539.2,
+      "afterKB": 224,
+      "round": "r1"
+    },
+    {
+      "file": "bird/flying-bald-eagle.glb",
+      "beforeKB": 1744,
+      "afterKB": 188.3,
+      "round": "r1"
+    },
+    {
+      "file": "goat/mint-animated-dall-sheep.glb",
+      "beforeKB": 2512.5,
+      "afterKB": 233.7,
+      "round": "r2"
+    },
+    {
+      "file": "cartoon/cartoon-spinosaurus.glb",
+      "beforeKB": 1308.1,
+      "afterKB": 170.5,
+      "round": "r1"
+    },
+    {
+      "file": "cartoon/cartoon-mosasaurus.glb",
+      "beforeKB": 1408.4,
+      "afterKB": 179.3,
+      "round": "r1"
+    },
+    {
+      "file": "camel/mint-animated-alpaca.glb",
+      "beforeKB": 2033.4,
+      "afterKB": 299.3,
+      "round": "r1"
+    },
+    {
+      "file": "camel/mint-animated-baby-giraffe.glb",
+      "beforeKB": 1933.1,
+      "afterKB": 228.5,
+      "round": "r2"
+    },
+    {
+      "file": "pig/mint-animated-pink-pig.glb",
+      "beforeKB": 1927.9,
+      "afterKB": 233.4,
+      "round": "r2"
+    },
+    {
+      "file": "racoon/mint-animated-winter-stoat.glb",
+      "beforeKB": 2683.7,
+      "afterKB": 234.8,
+      "round": "r2"
+    },
+    {
+      "file": "dolphin/mint-animated-pink-river-dolphin.glb",
+      "beforeKB": 1388.7,
+      "afterKB": 203.6,
+      "round": "r1"
+    },
+    {
+      "file": "chicken/mint-animated-wood-duck.glb",
+      "beforeKB": 2034.1,
+      "afterKB": 299.6,
+      "round": "r1"
+    },
+    {
+      "file": "cartoon/cartoon-sea-turtle.glb",
+      "beforeKB": 1267.3,
+      "afterKB": 155.8,
+      "round": "r1"
+    },
+    {
+      "file": "cartoon/cartoon-whale.glb",
+      "beforeKB": 1146.2,
+      "afterKB": 145.1,
+      "round": "r1"
+    },
+    {
+      "file": "cattle/mint-animated-domestic-yak.glb",
+      "beforeKB": 2631.4,
+      "afterKB": 257,
+      "round": "r2"
+    },
+    {
+      "file": "fish/great-barracuda.glb",
+      "beforeKB": 2573.2,
+      "afterKB": 232,
+      "round": "r1"
+    },
+    {
+      "file": "dinosaur/ankylosaurus.glb",
+      "beforeKB": 3130,
+      "afterKB": 234.4,
+      "round": "r1"
+    },
+    {
+      "file": "bear/mint-animated-cave-bear.glb",
+      "beforeKB": 2255.8,
+      "afterKB": 247.9,
+      "round": "r2"
+    },
+    {
+      "file": "reptile/mint-animated-pterodactyl-flying-reptile.glb",
+      "beforeKB": 1959.4,
+      "afterKB": 250.3,
+      "round": "r1"
+    },
+    {
+      "file": "dinosaur/giganotosaurus.glb",
+      "beforeKB": 2612.2,
+      "afterKB": 214,
+      "round": "r1"
+    },
+    {
+      "file": "jungle/woolly-rhinoceros.glb",
+      "beforeKB": 2830,
+      "afterKB": 186.5,
+      "round": "r1"
+    },
+    {
+      "file": "fish/livyatan.glb",
+      "beforeKB": 1453.7,
+      "afterKB": 184.2,
+      "round": "r1"
+    }
+  ]
+}

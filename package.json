@@ -1,0 +1,29 @@
+{
+  "name": "elemental-beast-tactics",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Cờ Thú Nguyên Tố 3D — 1v1 PvP Auto-Battler + Active Tamer Spells",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "build": "npm run build -w shared && npm run build -w server && npm run build -w client",
+    "start": "node --max-old-space-size=384 server/dist/index.js",
+    "dev:server": "tsx watch server/src/index.ts",
+    "dev:client": "npm run dev -w client",
+    "test": "vitest run",
+    "balance": "tsx tests/run-balance.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
